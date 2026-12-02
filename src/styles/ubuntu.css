@@ -1,0 +1,406 @@
+:root,
+[data-theme='dark'] {
+  --yaru-bg: #1d1d1d;
+  --yaru-surface: #282828;
+  --yaru-surface-elevated: #323232;
+  --yaru-header: #202020;
+  --yaru-border: rgba(255, 255, 255, 0.1);
+  --yaru-text: #f7f7f7;
+  --yaru-text-dim: #b4b4b4;
+  --yaru-accent: #e95420;
+  --yaru-aubergine: #300a24;
+  --yaru-panel: rgba(12, 12, 14, 0.86);
+  --yaru-glass: rgba(28, 28, 32, 0.84);
+}
+
+[data-theme='light'] {
+  --yaru-bg: #f6f5f4;
+  --yaru-surface: #ffffff;
+  --yaru-surface-elevated: #eceae7;
+  --yaru-header: #fafafa;
+  --yaru-border: rgba(0, 0, 0, 0.1);
+  --yaru-text: #222222;
+  --yaru-text-dim: #5e5c64;
+  --yaru-accent: #e95420;
+  --yaru-aubergine: #300a24;
+  --yaru-panel: rgba(18, 18, 22, 0.86);
+  --yaru-glass: rgba(246, 245, 244, 0.9);
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+  -webkit-tap-highlight-color: transparent;
+}
+
+html,
+body,
+#root {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #000000;
+  color: var(--yaru-text);
+  font-family: 'Ubuntu', -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+input,
+textarea,
+select {
+  font-family: inherit;
+  font-size: 16px !important;
+  color: inherit;
+}
+
+button {
+  font-family: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+
+.mono {
+  font-family: 'Ubuntu Mono', 'SF Mono', Menlo, Consolas, monospace;
+}
+
+/* Boot Screen (Plymouth) */
+.boot-screen {
+  position: fixed;
+  inset: 0;
+  background: #000000;
+  color: #ffffff;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  padding: calc(44px + env(safe-area-inset-top)) 20px calc(34px + env(safe-area-inset-bottom));
+  z-index: 100;
+}
+
+.boot-spinner {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  border: 3px solid rgba(255, 255, 255, 0.16);
+  border-top-color: #ffffff;
+  animation: spin 0.9s linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* Lock Screen */
+.lock-screen {
+  position: fixed;
+  inset: 0;
+  background-size: cover;
+  background-position: center;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  align-items: center;
+  padding: calc(48px + env(safe-area-inset-top)) 24px calc(38px + env(safe-area-inset-bottom));
+  color: #ffffff;
+}
+
+.lock-backdrop {
+  position: absolute;
+  inset: 0;
+  background: rgba(10, 4, 14, 0.45);
+  backdrop-filter: blur(22px);
+  -webkit-backdrop-filter: blur(22px);
+}
+
+/* GNOME Mobile Desktop Shell */
+.ubuntu-desktop {
+  position: relative;
+  width: 100%;
+  height: 100dvh;
+  background-size: cover;
+  background-position: center;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  user-select: none;
+}
+
+.brightness-overlay {
+  position: fixed;
+  inset: 0;
+  background: #000;
+  pointer-events: none;
+  z-index: 200;
+}
+
+/* GNOME Top Bar */
+.gnome-topbar {
+  position: relative;
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: calc(6px + env(safe-area-inset-top)) 12px 6px;
+  min-height: calc(36px + env(safe-area-inset-top));
+  background: var(--yaru-panel);
+  color: #f3f4f6;
+  font-size: 13px;
+  font-weight: 600;
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+}
+
+.topbar-pill {
+  border: none;
+  background: transparent;
+  padding: 4px 10px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.topbar-pill:active,
+.topbar-pill.active {
+  background: rgba(255, 255, 255, 0.18);
+}
+
+/* Workspace Canvas */
+.desktop-workspace {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.desktop-icons-grid {
+  padding: 18px 14px;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 14px 8px;
+  align-content: start;
+}
+
+.desktop-icon-btn {
+  border: none;
+  background: transparent;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 4px;
+  border-radius: 14px;
+  color: #ffffff;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.85);
+}
+
+.desktop-icon-btn:active {
+  background: rgba(255, 255, 255, 0.14);
+}
+
+.app-tile {
+  width: 54px;
+  height: 54px;
+  border-radius: 16px;
+  display: grid;
+  place-items: center;
+  box-shadow: 0 8px 18px rgba(0, 0, 0, 0.38);
+}
+
+.desktop-icon-label {
+  font-size: 11.5px;
+  font-weight: 600;
+  text-align: center;
+  line-height: 1.2;
+}
+
+/* Open App Window (Mobile Adapted GNOME Headerbar) */
+.app-window {
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  background: var(--yaru-bg);
+  color: var(--yaru-text);
+  animation: winOpen 0.16s ease-out;
+}
+
+@keyframes winOpen {
+  from {
+    opacity: 0;
+    transform: scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.yaru-titlebar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 10px;
+  background: var(--yaru-header);
+  border-bottom: 1px solid var(--yaru-border);
+  gap: 8px;
+}
+
+.yaru-title {
+  font-size: 13.5px;
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.yaru-win-btns {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.yaru-win-btn {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  border: none;
+  background: var(--yaru-surface-elevated);
+  display: grid;
+  place-items: center;
+}
+
+.yaru-win-btn.close {
+  background: var(--yaru-accent);
+  color: #ffffff;
+}
+
+.app-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+/* Ubuntu Dock (Bottom Safe Area) */
+.ubuntu-dock-wrap {
+  position: relative;
+  z-index: 25;
+  padding: 6px 10px calc(8px + env(safe-area-inset-bottom));
+  display: flex;
+  justify-content: center;
+  background: linear-gradient(to top, rgba(0, 0, 0, 0.55), transparent);
+}
+
+.ubuntu-dock {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  border-radius: 22px;
+  background: rgba(20, 20, 24, 0.86);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+}
+
+.dock-item {
+  position: relative;
+  width: 44px;
+  height: 44px;
+  border-radius: 13px;
+  border: none;
+  display: grid;
+  place-items: center;
+  transition: transform 0.12s ease;
+}
+
+.dock-item:active {
+  transform: scale(0.9);
+}
+
+.dock-dot {
+  position: absolute;
+  bottom: -4px;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--yaru-accent);
+}
+
+/* Overlays: Quick Settings, App Drawer, GNOME Overview */
+.overlay-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  background: rgba(0, 0, 0, 0.55);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  display: flex;
+  flex-direction: column;
+  padding: calc(44px + env(safe-area-inset-top)) 14px calc(24px + env(safe-area-inset-bottom));
+  color: #f9fafb;
+}
+
+.qs-card {
+  margin-left: auto;
+  width: 100%;
+  max-width: 340px;
+  background: #242428;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 20px;
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  box-shadow: 0 20px 44px rgba(0, 0, 0, 0.6);
+}
+
+/* Yaru UI Elements inside Apps */
+.yaru-card {
+  background: var(--yaru-surface);
+  border: 1px solid var(--yaru-border);
+  border-radius: 14px;
+  padding: 12px;
+}
+
+.yaru-btn {
+  border: 1px solid var(--yaru-border);
+  background: var(--yaru-surface-elevated);
+  border-radius: 10px;
+  padding: 7px 12px;
+  font-size: 13px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+
+.yaru-btn.primary {
+  background: var(--yaru-accent);
+  color: #ffffff;
+  border-color: transparent;
+}
+
+.yaru-input {
+  width: 100%;
+  padding: 8px 11px;
+  border-radius: 10px;
+  border: 1px solid var(--yaru-border);
+  background: var(--yaru-surface);
+  outline: none;
+}
+
+.yaru-input:focus {
+  border-color: var(--yaru-accent);
+}

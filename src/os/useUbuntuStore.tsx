@@ -1,0 +1,281 @@
+import React, {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+} from 'react';
+import type { AppId, OpenAppWindow, UbuntuSettings } from './types';
+import { createInitialVfs, ISO_DATA, type VfsNode } from './vfs';
+
+const VFS_KEY = 'ubuntu_mobile_vfs_v1';
+const SETTINGS_KEY = 'ubuntu_mobile_settings_v1';
+const EXTRA_PKGS_KEY = 'ubuntu_mobile_extra_pkgs_v1';
+
+export type PowerStage = 'booting' | 'locked' | 'desktop';
+
+export const YARU_ACCENTS = [
+  { name: 'Laranja Ubuntu', color: '#E95420' },
+  { name: 'Bark', color: '#787859' },
+  { name: 'Sage', color: '#657B69' },
+  { name: 'Olive', color: '#4B8501' },
+  { name: 'Viridian', color: '#03875B' },
+  { name: 'Prussian Green', color: '#308280' },
+  { name: 'Azul', color: '#0073E5' },
+  { name: 'Roxo Yaru', color: '#77216F' },
+  { name: 'Magenta', color: '#B34CB3' },
+  { name: 'Vermelho', color: '#DA3450' },
+];
+
+const APP_TITLES: Record<AppId, string> = {
+  terminal: 'Terminal',
+  files: 'Arquivos',
+  editor: 'Editor de Código',
+  monitor: 'Monitor do Sistema',
+  settings: 'Configurações',
+  software: 'Central Ubuntu',
+  calculator: 'Calculadora',
+  notes: 'Notas Rápidas',
+};
+
+const DEFAULT_SETTINGS: UbuntuSettings = {
+  userName: 'ubuntu',
+  hostname: 'ubuntu-iphone',
+  theme: 'dark',
+  accentColor: '#E95420',
+  wallpaperId: ISO_DATA.wallpapers[0]?.id || 'resolute-dark',
+  brightness: 100,
+  lockPin: null,
+};
+
+interface UbuntuContextValue {
+  stage: PowerStage;
+  setStage: (s: PowerStage) => void;
+  vfs: VfsNode;
+  setVfs: React.Dispatch<React.SetStateAction<VfsNode>>;
+  cwd: string;
+  setCwd: React.Dispatch<React.SetStateAction<string>>;
+  settings: UbuntuSettings;
+  updateSettings: (next: Partial<UbuntuSettings>) => void;
+  installedExtra: string[];
+  setInstalledExtra: React.Dispatch<React.SetStateAction<string[]>>;
+  windows: OpenAppWindow[];
+  activeWindowId: string | null;
+  overviewOpen: boolean;
+  setOverviewOpen: React.Dispatch<React.SetStateAction<boolean>>;
+  drawerOpen: boolean;
+  setDrawerOpen: React.Dispatch<React.SetStateAction<boolean>>;
+  quickSettingsOpen: boolean;
+  setQuickSettingsOpen: React.Dispatch<React.SetStateAction<boolean>>;
+  openApp: (appId: AppId, filePath?: string) => void;
+  closeWindow: (id: string) => void;
+  focusWindow: (id: string) => void;
+  minimizeAll: () => void;
+  rebootSystem: () => void;
+  resetFileSystem: () => void;
+  uptimeSec: number;
+  terminalOpenCount: number;
+}
+
+const UbuntuContext = createContext<UbuntuContextValue | null>(null);
+
+function loadVfs(): VfsNode {
+  try {
+    const raw = localStorage.getItem(VFS_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as VfsNode;
+      if (parsed && parsed.type === 'dir' && parsed.children) return parsed;
+    }
+  } catch {
+    // ignora
+  }
+  return createInitialVfs();
+}
+
+function loadSettings(): UbuntuSettings {
+  try {
+    const raw = localStorage.getItem(SETTINGS_KEY);
+    if (raw) return { ...DEFAULT_SETTINGS, ...JSON.parse(raw) };
+  } catch {
+    // ignora
+  }
+  return DEFAULT_SETTINGS;
+}
+
+function loadExtraPkgs(): string[] {
+  try {
+    const raw = localStorage.getItem(EXTRA_PKGS_KEY);
+    if (raw) return JSON.parse(raw);
+  } catch {
+    // ignora
+  }
+  return [];
+}
+
+export function UbuntuProvider({ children }: { children: React.ReactNode }) {
+  const [stage, setStage] = useState<PowerStage>('booting');
+  const [vfs, setVfs] = useState<VfsNode>(loadVfs);
+  const [cwd, setCwd] = useState<string>('/home/ubuntu');
+  const [settings, setSettings] = useState<UbuntuSettings>(loadSettings);
+  const [installedExtra, setInstalledExtra] = useState<string[]>(loadExtraPkgs);
+  const [windows, setWindows] = useState<OpenAppWindow[]>([]);
+  const [activeWindowId, setActiveWindowId] = useState<string | null>(null);
+  const [overviewOpen, setOverviewOpen] = useState(false);
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [quickSettingsOpen, setQuickSettingsOpen] = useState(false);
+  const [uptimeSec, setUptimeSec] = useState(1);
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setUptimeSec((s) => s + 1), 1000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(VFS_KEY, JSON.stringify(vfs));
+    } catch {}
+  }, [vfs]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
+    } catch {}
+    document.documentElement.setAttribute('data-theme', settings.theme);
+    document.documentElement.style.setProperty('--yaru-accent', settings.accentColor);
+  }, [settings]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(EXTRA_PKGS_KEY, JSON.stringify(installedExtra));
+    } catch {}
+  }, [installedExtra]);
+
+  const updateSettings = useCallback((next: Partial<UbuntuSettings>) => {
+    setSettings((prev) => ({ ...prev, ...next }));
+  }, []);
+
+  const openApp = useCallback((appId: AppId, filePath?: string) => {
+    setOverviewOpen(false);
+    setDrawerOpen(false);
+    setQuickSettingsOpen(false);
+
+    setWindows((prev) => {
+      const existing = prev.find((w) => w.appId === appId);
+      if (existing) {
+        const updated = filePath
+          ? prev.map((w) => (w.id === existing.id ? { ...w, filePath } : w))
+          : prev;
+        setActiveWindowId(existing.id);
+        return updated;
+      }
+      const id = `win_${appId}_${Date.now().toString(36)}`;
+      const win: OpenAppWindow = {
+        id,
+        appId,
+        title: APP_TITLES[appId],
+        openedAt: Date.now(),
+        filePath,
+      };
+      setActiveWindowId(id);
+      return [...prev, win];
+    });
+  }, []);
+
+  const closeWindow = useCallback((id: string) => {
+    setWindows((prev) => {
+      const next = prev.filter((w) => w.id !== id);
+      setActiveWindowId((cur) => (cur === id ? (next[next.length - 1]?.id ?? null) : cur));
+      return next;
+    });
+  }, []);
+
+  const focusWindow = useCallback((id: string) => {
+    setActiveWindowId(id);
+    setOverviewOpen(false);
+    setDrawerOpen(false);
+    setQuickSettingsOpen(false);
+  }, []);
+
+  const minimizeAll = useCallback(() => {
+    setActiveWindowId(null);
+    setOverviewOpen(false);
+    setDrawerOpen(false);
+    setQuickSettingsOpen(false);
+  }, []);
+
+  const rebootSystem = useCallback(() => {
+    setWindows([]);
+    setActiveWindowId(null);
+    setOverviewOpen(false);
+    setDrawerOpen(false);
+    setQuickSettingsOpen(false);
+    setUptimeSec(1);
+    setStage('booting');
+  }, []);
+
+  const resetFileSystem = useCallback(() => {
+    setVfs(createInitialVfs());
+    setCwd('/home/ubuntu');
+    setInstalledExtra([]);
+  }, []);
+
+  const value = useMemo<UbuntuContextValue>(
+    () => ({
+      stage,
+      setStage,
+      vfs,
+      setVfs,
+      cwd,
+      setCwd,
+      settings,
+      updateSettings,
+      installedExtra,
+      setInstalledExtra,
+      windows,
+      activeWindowId,
+      overviewOpen,
+      setOverviewOpen,
+      drawerOpen,
+      setDrawerOpen,
+      quickSettingsOpen,
+      setQuickSettingsOpen,
+      openApp,
+      closeWindow,
+      focusWindow,
+      minimizeAll,
+      rebootSystem,
+      resetFileSystem,
+      uptimeSec,
+      terminalOpenCount: windows.length,
+    }),
+    [
+      stage,
+      vfs,
+      cwd,
+      settings,
+      updateSettings,
+      installedExtra,
+      windows,
+      activeWindowId,
+      overviewOpen,
+      drawerOpen,
+      quickSettingsOpen,
+      openApp,
+      closeWindow,
+      focusWindow,
+      minimizeAll,
+      rebootSystem,
+      resetFileSystem,
+      uptimeSec,
+    ],
+  );
+
+  return React.createElement(UbuntuContext.Provider, { value }, children);
+}
+
+export function useUbuntu(): UbuntuContextValue {
+  const ctx = useContext(UbuntuContext);
+  if (!ctx) throw new Error('useUbuntu precisa estar dentro de UbuntuProvider');
+  return ctx;
+}

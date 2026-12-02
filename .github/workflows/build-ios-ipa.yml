@@ -1,0 +1,58 @@
+name: Build Ubuntu 26.04 Mobile iOS IPA
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+
+jobs:
+  build-ipa:
+    name: Build Unsigned IPA (macOS / Xcode)
+    runs-on: macos-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build Ubuntu Mobile web bundle
+        run: npm run build
+
+      - name: Sync Capacitor iOS project
+        run: npx cap sync ios
+
+      - name: Build native iOS App (unsigned)
+        run: |
+          xcodebuild \
+            -project ios/App/App.xcodeproj \
+            -scheme App \
+            -sdk iphoneos \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build_ios \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            clean build
+
+      - name: Package Ubuntu-26.04-Mobile-iOS.ipa
+        run: |
+          mkdir -p Payload
+          cp -R build_ios/Build/Products/Release-iphoneos/App.app Payload/App.app
+          zip -qr Ubuntu-26.04-Mobile-iOS.ipa Payload
+          ls -lh Ubuntu-26.04-Mobile-iOS.ipa
+
+      - name: Upload Ubuntu-26.04-Mobile-iOS.ipa artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Ubuntu-26.04-Mobile-iOS-ipa
+          path: Ubuntu-26.04-Mobile-iOS.ipa

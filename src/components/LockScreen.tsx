@@ -1,0 +1,136 @@
+import { Lock, Unlock } from 'lucide-react';
+import { useState } from 'react';
+import { ISO_DATA } from '../os/vfs';
+import { useUbuntu } from '../os/useUbuntuStore';
+
+export function LockScreen() {
+  const { settings, setStage } = useUbuntu();
+  const [pin, setPin] = useState('');
+  const [error, setError] = useState(false);
+
+  const wallpaper =
+    ISO_DATA.wallpapers.find((w) => w.id === settings.wallpaperId) ||
+    ISO_DATA.wallpapers[0];
+
+  const now = new Date();
+  const timeStr = now.toLocaleTimeString('pt-BR', {
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+  const dateStr = now.toLocaleDateString('pt-BR', {
+    weekday: 'long',
+    day: 'numeric',
+    month: 'long',
+  });
+
+  const handleUnlock = (e?: React.FormEvent) => {
+    e?.preventDefault();
+    if (!settings.lockPin || pin === settings.lockPin) {
+      setError(false);
+      setStage('desktop');
+    } else {
+      setError(true);
+      setPin('');
+    }
+  };
+
+  return (
+    <div
+      className="lock-screen"
+      style={{ backgroundImage: `url("${wallpaper.src}")` }}
+    >
+      <div className="lock-backdrop" />
+
+      <div style={{ position: 'relative', zIndex: 2, textAlign: 'center', marginTop: 18 }}>
+        <div className="tabular" style={{ fontSize: 64, fontWeight: 700, letterSpacing: -2 }}>
+          {timeStr}
+        </div>
+        <div style={{ fontSize: 16, textTransform: 'capitalize', opacity: 0.9 }}>
+          {dateStr}
+        </div>
+      </div>
+
+      <form
+        onSubmit={handleUnlock}
+        style={{
+          position: 'relative',
+          zIndex: 2,
+          width: '100%',
+          maxWidth: 300,
+          display: 'flex',
+          flexDirection: 'column',
+          alignItems: 'center',
+          gap: 12,
+        }}
+      >
+        <div
+          style={{
+            width: 68,
+            height: 68,
+            borderRadius: '50%',
+            background: 'linear-gradient(135deg, #E95420, #77216F)',
+            display: 'grid',
+            placeItems: 'center',
+            fontSize: 26,
+            fontWeight: 800,
+            boxShadow: '0 8px 24px rgba(0,0,0,0.45)',
+          }}
+        >
+          {settings.userName.slice(0, 1).toUpperCase()}
+        </div>
+        <div style={{ fontSize: 17, fontWeight: 700 }}>
+          {settings.userName}@{settings.hostname}
+        </div>
+
+        {settings.lockPin && (
+          <input
+            type="password"
+            inputMode="numeric"
+            placeholder={error ? 'Senha incorreta' : 'Digite a senha/PIN'}
+            value={pin}
+            onChange={(e) => {
+              setError(false);
+              setPin(e.target.value);
+            }}
+            style={{
+              width: '100%',
+              padding: '10px 14px',
+              borderRadius: 12,
+              border: `1px solid ${error ? '#EF4444' : 'rgba(255,255,255,0.28)'}`,
+              background: 'rgba(0,0,0,0.45)',
+              color: '#fff',
+              textAlign: 'center',
+              outline: 'none',
+            }}
+            autoFocus
+          />
+        )}
+
+        <button
+          type="submit"
+          style={{
+            width: '100%',
+            padding: '11px 16px',
+            borderRadius: 14,
+            border: 'none',
+            background: 'var(--yaru-accent)',
+            color: '#fff',
+            fontWeight: 700,
+            fontSize: 15,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            gap: 8,
+          }}
+        >
+          {settings.lockPin ? <Lock size={16} /> : <Unlock size={16} />}
+          Entrar no Ubuntu 26.04
+        </button>
+      </form>
+
+      <div style={{ position: 'relative', zIndex: 2, fontSize: 12, opacity: 0.8 }}>
+        GNOME Display Manager • {ISO_DATA.distroName}
+      </div>
+    </div>
+  );
+}
