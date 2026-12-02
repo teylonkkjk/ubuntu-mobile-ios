@@ -81,6 +81,14 @@ alias cls='clear'
 - Todos os arquivos criados em /home/ubuntu ficam salvos no aparelho
 `;
 
+  const sampleCsv = `Item,Valor,Qtd,Subtotal
+Notebook Ubuntu,3500,1,=B2*C2
+Teclado Mecânico,280,2,=B3*C3
+Monitor 27,1200,1,=B4*C4
+Total Gerais,,,=SUM(D2:D4)
+Média Preço,=AVG(B2:B4),,
+`;
+
   const sampleHtml = `<!DOCTYPE html>
 <html lang="pt-BR">
 <head>
@@ -193,6 +201,7 @@ SELECT COUNT(*) AS total_linguagens FROM linguagens;
         'sysinfo.sh': makeFile('sysinfo.sh', sysinfoScript, '-rwxr-xr-x'),
         Documentos: makeDir('Documentos', {
           'notas.md': makeFile('notas.md', notesInit),
+          'orcamento.csv': makeFile('orcamento.csv', sampleCsv),
         }),
         Downloads: makeDir('Downloads', {
           'vscode_1.109_arm64.deb': makeFile(

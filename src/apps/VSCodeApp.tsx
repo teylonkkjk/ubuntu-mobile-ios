@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { type CodeRunResult, detectLanguage, executeCodeUniversal } from '../os/codeRunner';
+import { cloneGitHubRepo, runCurlHttp } from '../os/gitEngine';
 import { findLanguageByPath, LANGUAGE_CATALOG, type LanguageSpec } from '../os/remoteCompiler';
 import { executeShellLine } from '../os/shellEngine';
 import { useUbuntu } from '../os/useUbuntuStore';
@@ -428,6 +429,15 @@ export function VSCodeApp({ initialPath }: { initialPath?: string }) {
               `[${codeRes.language} • exit ${codeRes.exitCode} • ${codeRes.durationMs}ms]`,
               codeRes.output,
             ]);
+          });
+        } else if (eff.type === 'gitClone') {
+          void cloneGitHubRepo(eff.url, eff.destDir, res.vfs).then((cloneRes) => {
+            setVfs(cloneRes.vfs);
+            setTermLines((prev) => [...prev, cloneRes.output]);
+          });
+        } else if (eff.type === 'httpCurl') {
+          void runCurlHttp(eff.url).then((httpOut) => {
+            setTermLines((prev) => [...prev, httpOut]);
           });
         }
       }

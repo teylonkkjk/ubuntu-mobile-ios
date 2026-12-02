@@ -14,6 +14,7 @@ import {
   type VfsNode,
 } from './vfs';
 import { runJavaScript, runPython, runSqlLocal } from './codeRunner';
+import { runGitCommand } from './gitEngine';
 import { LANGUAGE_CATALOG } from './remoteCompiler';
 import type { AppId } from './types';
 
@@ -31,6 +32,8 @@ export type ShellSideEffect =
   | { type: 'clear' }
   | { type: 'openApp'; appId: AppId; filePath?: string }
   | { type: 'runRemoteCode'; filePath: string; languageId: string; commandLabel: string }
+  | { type: 'gitClone'; url: string; destDir: string }
+  | { type: 'httpCurl'; url: string }
   | { type: 'reboot' }
   | { type: 'lock' };
 
@@ -157,7 +160,8 @@ function runSingleCommand(
         '  Sistema & ISO Real  : neofetch, uname [-a], lsb_release, whoami, id, hostname, date, uptime, free, df, ps, env, history',
         '  Pacotes (1829 reais): dpkg -l [filtro], apt search <nome>, apt show <nome>, apt install <nome|code>, apt list',
         '  25+ Linguagens      : python3 [--real], node, ts-node, gcc, g++, javac, java, rustc, go, mcs, php, ruby, lua, swift, zig, perl, sqlite3, bash, langs',
-        '  Apps & Sistema      : firefox [url|arq], code [arq], nano [arq], nautilus [pasta], ubuntu-installer, clear, reboot',
+        '  Git, Web & Remoto   : git (init, clone, status, add, commit, log, diff, branch, checkout), curl <url>, ssh <user@host>',
+        '  Apps & Sistema      : firefox [url|arq], docs [arq], gallery [arq], code [arq], nano [arq], nautilus, ubuntu-installer, clear, reboot',
       );
       break;
 
@@ -762,6 +766,50 @@ function runSingleCommand(
       outLines.push('Abrindo Assistente de Instalação do Ubuntu 26.04.1 LTS...');
       break;
 
+    case 'git': {
+      const gRes = runGitCommand(rest, vfs, cwd, state.userName);
+      vfs = gRes.vfs;
+      if (gRes.output) outLines.push(gRes.output);
+      if (gRes.cloneUrl && gRes.cloneDir) {
+        effects.push({ type: 'gitClone', url: gRes.cloneUrl, destDir: gRes.cloneDir });
+      }
+      break;
+    }
+
+    case 'curl': {
+      const url = rest.find((a) => !a.startsWith('-'));
+      if (!url) {
+        outLines.push('uso: curl <url> (ex: curl https://api.github.com)');
+      } else {
+        effects.push({ type: 'httpCurl', url });
+        outLines.push(`Fazendo requisição HTTP GET para ${url}...`);
+      }
+      break;
+    }
+
+    case 'ssh': {
+      const target = rest.find((a) => !a.startsWith('-'));
+      effects.push({ type: 'openApp', appId: 'ssh', filePath: target });
+      outLines.push(`Abrindo Cliente SSH Remoto${target ? ` para ${target}` : ''}...`);
+      break;
+    }
+
+    case 'libreoffice':
+    case 'docs': {
+      const target = rest[0] ? normalizePath(rest[0], cwd) : undefined;
+      effects.push({ type: 'openApp', appId: 'docs', filePath: target });
+      outLines.push('Abrindo LibreOffice Docs (Writer & Calc)...');
+      break;
+    }
+
+    case 'eog':
+    case 'gallery': {
+      const target = rest[0] ? normalizePath(rest[0], cwd) : undefined;
+      effects.push({ type: 'openApp', appId: 'gallery', filePath: target });
+      outLines.push('Abrindo Galeria & Visualizador de Mídia/PDF...');
+      break;
+    }
+
     case 'reboot':
     case 'poweroff':
       effects.push({ type: 'reboot' });
@@ -869,7 +917,7 @@ export function getAutocompleteSuggestions(
       'find', 'grep', 'echo', 'uname', 'lsb_release', 'neofetch', 'dpkg',
       'apt', 'python3', 'node', 'ts-node', 'gcc', 'g++', 'rustc', 'go',
       'javac', 'java', 'php', 'ruby', 'lua', 'swift', 'zig', 'perl',
-      'sqlite3', 'bash', 'langs', 'firefox', 'code', 'nautilus', 'ubuntu-installer', 'clear', 'help', 'reboot',
+      'sqlite3', 'bash', 'langs', 'git', 'curl', 'ssh', 'firefox', 'docs', 'gallery', 'code', 'nautilus', 'ubuntu-installer', 'clear', 'help', 'reboot',
     ];
     return builtins.filter((b) => b.startsWith(last));
   }

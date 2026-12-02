@@ -32,6 +32,9 @@ export const YARU_ACCENTS = [
 const APP_TITLES: Record<AppId, string> = {
   firefox: 'Firefox',
   installer: 'Instalar Ubuntu 26.04',
+  docs: 'LibreOffice Docs',
+  gallery: 'Galeria',
+  ssh: 'SSH Remoto',
   terminal: 'Terminal',
   files: 'Arquivos',
   editor: 'Editor de Código',

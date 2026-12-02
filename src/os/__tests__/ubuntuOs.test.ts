@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { evaluateSheetFormula } from '../../apps/DocsApp';
 import { executeCodeUniversal, runCodeSource, runJavaScript, runPython, runSqlLocal } from '../codeRunner';
 import { findLanguageByPath, LANGUAGE_CATALOG } from '../remoteCompiler';
 import { executeShellLine, getAutocompleteSuggestions } from '../shellEngine';
@@ -389,5 +390,87 @@ SELECT COUNT(*) AS qtd FROM devs;
       type: 'openApp',
       appId: 'installer',
     });
+  });
+
+  it('supports full Git workflow, git clone effect, curl, ssh, docs, gallery, and Calc formulas', () => {
+    let vfs = createInitialVfs();
+    const baseCtx = {
+      vfs,
+      cwd: '/home/ubuntu/Projetos',
+      userName: 'ubuntu',
+      hostname: 'ubuntu-iphone',
+      history: [],
+      installedExtra: [],
+      uptimeSec: 120,
+    };
+
+    const gInit = executeShellLine('git init', baseCtx);
+    expect(gInit.output).toContain('Repositório Git vazio inicializado');
+
+    vfs = writeFile(gInit.vfs, '/home/ubuntu/Projetos/novo.py', 'print(1)\n');
+    const gStatus = executeShellLine('git status', { ...baseCtx, vfs });
+    expect(gStatus.output).toContain('novo.py');
+
+    const gAdd = executeShellLine('git add .', { ...baseCtx, vfs: gStatus.vfs });
+    const gCommit = executeShellLine('git commit -m "Primeiro commit"', {
+      ...baseCtx,
+      vfs: gAdd.vfs,
+    });
+    expect(gCommit.output).toContain('Primeiro commit');
+
+    vfs = writeFile(gCommit.vfs, '/home/ubuntu/Projetos/novo.py', 'print(2)\n');
+    const gDiff = executeShellLine('git diff', { ...baseCtx, vfs });
+    expect(gDiff.output).toContain('- print(1)');
+    expect(gDiff.output).toContain('+ print(2)');
+
+    const gBranch = executeShellLine('git branch dev', { ...baseCtx, vfs: gDiff.vfs });
+    const gCheckout = executeShellLine('git checkout dev', { ...baseCtx, vfs: gBranch.vfs });
+    expect(gCheckout.output).toContain("Trocado para o ramo 'dev'");
+
+    const gLog = executeShellLine('git log', { ...baseCtx, vfs: gCheckout.vfs });
+    expect(gLog.output).toContain('Primeiro commit');
+
+    const gClone = executeShellLine('git clone https://github.com/torvalds/linux', baseCtx);
+    expect(gClone.effects).toContainEqual({
+      type: 'gitClone',
+      url: 'https://github.com/torvalds/linux',
+      destDir: '/home/ubuntu/Projetos/linux',
+    });
+
+    const curlRes = executeShellLine('curl https://ubuntu.com', baseCtx);
+    expect(curlRes.effects).toContainEqual({
+      type: 'httpCurl',
+      url: 'https://ubuntu.com',
+    });
+
+    const sshRes = executeShellLine('ssh ubuntu@192.168.1.50', baseCtx);
+    expect(sshRes.effects).toContainEqual({
+      type: 'openApp',
+      appId: 'ssh',
+      filePath: 'ubuntu@192.168.1.50',
+    });
+
+    expect(executeShellLine('docs', baseCtx).effects).toContainEqual({
+      type: 'openApp',
+      appId: 'docs',
+      filePath: undefined,
+    });
+    expect(executeShellLine('gallery', baseCtx).effects).toContainEqual({
+      type: 'openApp',
+      appId: 'gallery',
+      filePath: undefined,
+    });
+
+    const grid = [
+      ['Item', 'Valor'],
+      ['A', '10'],
+      ['B', '20'],
+      ['C', '30'],
+    ];
+    expect(evaluateSheetFormula('=SUM(B2:B4)', grid)).toBe('60');
+    expect(evaluateSheetFormula('=AVG(B2:B4)', grid)).toBe('20');
+    expect(evaluateSheetFormula('=MIN(B2:B4)', grid)).toBe('10');
+    expect(evaluateSheetFormula('=MAX(B2:B4)', grid)).toBe('30');
+    expect(evaluateSheetFormula('=B2*2+10', grid)).toBe('30');
   });
 });

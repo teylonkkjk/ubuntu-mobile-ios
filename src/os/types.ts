@@ -32,6 +32,9 @@ export interface IsoData {
 export type AppId =
   | 'firefox'
   | 'installer'
+  | 'docs'
+  | 'gallery'
+  | 'ssh'
   | 'terminal'
   | 'files'
   | 'editor'

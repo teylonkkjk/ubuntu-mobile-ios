@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { executeCodeUniversal } from '../os/codeRunner';
+import { cloneGitHubRepo, runCurlHttp } from '../os/gitEngine';
 import { executeShellLine, getAutocompleteSuggestions } from '../os/shellEngine';
 import { ISO_DATA, readFile } from '../os/vfs';
 import { useUbuntu } from '../os/useUbuntuStore';
@@ -124,6 +125,27 @@ export function TerminalApp() {
             {
               id: `rem_${Date.now()}_${Math.random()}`,
               output: `[${codeRes.language} • exit ${codeRes.exitCode} • ${codeRes.durationMs}ms]\n${codeRes.output}`,
+            },
+          ]);
+        });
+      } else if (eff.type === 'gitClone') {
+        void cloneGitHubRepo(eff.url, eff.destDir, res.vfs).then((cloneRes) => {
+          setVfs(cloneRes.vfs);
+          setEntries((prev) => [
+            ...prev,
+            {
+              id: `git_${Date.now()}_${Math.random()}`,
+              output: cloneRes.output,
+            },
+          ]);
+        });
+      } else if (eff.type === 'httpCurl') {
+        void runCurlHttp(eff.url).then((httpOut) => {
+          setEntries((prev) => [
+            ...prev,
+            {
+              id: `curl_${Date.now()}_${Math.random()}`,
+              output: httpOut,
             },
           ]);
         });

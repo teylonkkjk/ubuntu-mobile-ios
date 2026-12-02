@@ -2,6 +2,7 @@ import {
   Activity,
   BatteryCharging,
   Bell,
+  BookOpen,
   Calculator,
   Calendar,
   Code2,
@@ -10,12 +11,14 @@ import {
   Folder,
   Globe,
   Grid,
+  Image as ImageIcon,
   LayoutGrid,
   Lock,
   Minus,
   Moon,
   Power,
   RotateCcw,
+  Server,
   Settings,
   ShoppingBag,
   StickyNote,
@@ -28,14 +31,17 @@ import {
 } from 'lucide-react';
 import { type FC, useEffect, useState } from 'react';
 import { CalculatorApp } from '../apps/CalculatorApp';
+import { DocsApp } from '../apps/DocsApp';
 import { EditorApp } from '../apps/EditorApp';
 import { FilesApp } from '../apps/FilesApp';
 import { FirefoxApp } from '../apps/FirefoxApp';
+import { GalleryApp } from '../apps/GalleryApp';
 import { InstallerApp } from '../apps/InstallerApp';
 import { MonitorApp } from '../apps/MonitorApp';
 import { NotesApp } from '../apps/NotesApp';
 import { SettingsApp } from '../apps/SettingsApp';
 import { SoftwareApp } from '../apps/SoftwareApp';
+import { SshApp } from '../apps/SshApp';
 import { TerminalApp } from '../apps/TerminalApp';
 import { VSCodeApp } from '../apps/VSCodeApp';
 import type { AppId } from '../os/types';
@@ -54,6 +60,9 @@ const APP_CATALOG: {
   { id: 'editor', label: 'Código', bg: 'linear-gradient(135deg, #2563EB, #1D4ED8)', icon: Code2 },
   { id: 'vscode', label: 'VS Code', bg: 'linear-gradient(135deg, #0098FF, #007ACC)', icon: FileCode2 },
   { id: 'software', label: 'Central', bg: 'linear-gradient(135deg, #F59E0B, #D97706)', icon: ShoppingBag },
+  { id: 'docs', label: 'Docs', bg: 'linear-gradient(135deg, #16A34A, #15803D)', icon: BookOpen },
+  { id: 'gallery', label: 'Galeria', bg: 'linear-gradient(135deg, #A855F7, #7E22CE)', icon: ImageIcon },
+  { id: 'ssh', label: 'SSH', bg: 'linear-gradient(135deg, #0F766E, #115E59)', icon: Server },
   { id: 'installer', label: 'Instalar', bg: 'linear-gradient(135deg, #E95420, #77216F)', icon: Download },
   { id: 'monitor', label: 'Monitor', bg: 'linear-gradient(135deg, #10B981, #047857)', icon: Activity },
   { id: 'settings', label: 'Ajustes', bg: 'linear-gradient(135deg, #64748B, #334155)', icon: Settings },
@@ -123,6 +132,12 @@ export function DesktopShell() {
         return <FirefoxApp initialPath={filePath} />;
       case 'installer':
         return <InstallerApp />;
+      case 'docs':
+        return <DocsApp initialPath={filePath} />;
+      case 'gallery':
+        return <GalleryApp initialPath={filePath} />;
+      case 'ssh':
+        return <SshApp initialPath={filePath} />;
       case 'terminal':
         return <TerminalApp />;
       case 'files':

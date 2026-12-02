@@ -1,4 +1,5 @@
 import {
+  BookOpen,
   Check,
   Code2,
   Cpu,
@@ -6,9 +7,11 @@ import {
   ExternalLink,
   Globe,
   HardDrive,
+  Image as ImageIcon,
   Package,
   Plus,
   Search,
+  Server,
   Trash2,
 } from 'lucide-react';
 import { useMemo, useState } from 'react';
@@ -274,6 +277,60 @@ export function SoftwareApp() {
               </div>
               <button type="button" className="yaru-btn" onClick={() => openApp('installer')}>
                 Executar
+              </button>
+            </div>
+
+            <div
+              className="yaru-card"
+              style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                <div style={{ width: 38, height: 38, borderRadius: 10, background: 'linear-gradient(135deg, #16A34A, #15803D)', display: 'grid', placeItems: 'center', flexShrink: 0 }}>
+                  <BookOpen size={20} color="#fff" />
+                </div>
+                <div>
+                  <strong style={{ fontSize: 14 }}>LibreOffice Docs & Calc</strong>
+                  <div style={{ fontSize: 11.5, color: '#22C55E' }}>Writer Markdown + Planilhas CSV com fórmulas</div>
+                </div>
+              </div>
+              <button type="button" className="yaru-btn" onClick={() => openApp('docs')}>
+                Abrir
+              </button>
+            </div>
+
+            <div
+              className="yaru-card"
+              style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                <div style={{ width: 38, height: 38, borderRadius: 10, background: 'linear-gradient(135deg, #A855F7, #7E22CE)', display: 'grid', placeItems: 'center', flexShrink: 0 }}>
+                  <ImageIcon size={20} color="#fff" />
+                </div>
+                <div>
+                  <strong style={{ fontSize: 14 }}>Galeria & Leitor PDF</strong>
+                  <div style={{ fontSize: 11.5, color: '#22C55E' }}>Fotos do iPhone, PDFs e Wallpapers ISO</div>
+                </div>
+              </div>
+              <button type="button" className="yaru-btn" onClick={() => openApp('gallery')}>
+                Abrir
+              </button>
+            </div>
+
+            <div
+              className="yaru-card"
+              style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                <div style={{ width: 38, height: 38, borderRadius: 10, background: 'linear-gradient(135deg, #0F766E, #115E59)', display: 'grid', placeItems: 'center', flexShrink: 0 }}>
+                  <Server size={20} color="#fff" />
+                </div>
+                <div>
+                  <strong style={{ fontSize: 14 }}>Cliente SSH Remoto</strong>
+                  <div style={{ fontSize: 11.5, color: '#93C5FD' }}>Conecte ao Ubuntu/PC real via ttyd ou HTTP Bridge</div>
+                </div>
+              </div>
+              <button type="button" className="yaru-btn" onClick={() => openApp('ssh')}>
+                Abrir
               </button>
             </div>
           </>
