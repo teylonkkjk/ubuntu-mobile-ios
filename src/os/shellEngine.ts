@@ -157,7 +157,7 @@ function runSingleCommand(
         '  Sistema & ISO Real  : neofetch, uname [-a], lsb_release, whoami, id, hostname, date, uptime, free, df, ps, env, history',
         '  Pacotes (1829 reais): dpkg -l [filtro], apt search <nome>, apt show <nome>, apt install <nome|code>, apt list',
         '  25+ Linguagens      : python3 [--real], node, ts-node, gcc, g++, javac, java, rustc, go, mcs, php, ruby, lua, swift, zig, perl, sqlite3, bash, langs',
-        '  Apps & Sistema      : code [arq], nano [arq], nautilus [pasta], clear, reboot (volta ao GRUB)',
+        '  Apps & Sistema      : firefox [url|arq], code [arq], nano [arq], nautilus [pasta], ubuntu-installer, clear, reboot',
       );
       break;
 
@@ -744,6 +744,24 @@ function runSingleCommand(
       break;
     }
 
+    case 'firefox': {
+      const rawArg = rest[0];
+      const target = rawArg
+        ? /^https?:\/\//i.test(rawArg) || rawArg === 'about:home' || rawArg.startsWith('file://')
+          ? rawArg
+          : normalizePath(rawArg, cwd)
+        : undefined;
+      effects.push({ type: 'openApp', appId: 'firefox', filePath: target });
+      outLines.push(`Abrindo Mozilla Firefox${target ? ` em ${target}` : ''}...`);
+      break;
+    }
+
+    case 'ubiquity':
+    case 'ubuntu-installer':
+      effects.push({ type: 'openApp', appId: 'installer' });
+      outLines.push('Abrindo Assistente de Instalação do Ubuntu 26.04.1 LTS...');
+      break;
+
     case 'reboot':
     case 'poweroff':
       effects.push({ type: 'reboot' });
@@ -851,7 +869,7 @@ export function getAutocompleteSuggestions(
       'find', 'grep', 'echo', 'uname', 'lsb_release', 'neofetch', 'dpkg',
       'apt', 'python3', 'node', 'ts-node', 'gcc', 'g++', 'rustc', 'go',
       'javac', 'java', 'php', 'ruby', 'lua', 'swift', 'zig', 'perl',
-      'sqlite3', 'bash', 'langs', 'code', 'nautilus', 'clear', 'help', 'reboot',
+      'sqlite3', 'bash', 'langs', 'firefox', 'code', 'nautilus', 'ubuntu-installer', 'clear', 'help', 'reboot',
     ];
     return builtins.filter((b) => b.startsWith(last));
   }

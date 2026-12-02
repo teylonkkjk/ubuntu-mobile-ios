@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import { ISO_DATA } from '../os/vfs';
 import { useUbuntu } from '../os/useUbuntuStore';
 
-type GrubEntryId = 'ubuntu-desktop' | 'ubuntu-tty' | 'utm-info' | 'ios-return';
+type GrubEntryId = 'ubuntu-desktop' | 'ubuntu-installer' | 'ubuntu-tty' | 'utm-info' | 'ios-return';
 
 interface GrubEntry {
   id: GrubEntryId;
@@ -15,7 +15,12 @@ const GRUB_ENTRIES: GrubEntry[] = [
   {
     id: 'ubuntu-desktop',
     label: '*Ubuntu 26.04.1 LTS (Resolute Raccoon) — Desktop GNOME',
-    sub: `Kernel ${ISO_DATA.kernelVersion} • Yaru ${ISO_DATA.yaruVersion} • 25 Linguagens + VS Code`,
+    sub: `Kernel ${ISO_DATA.kernelVersion} • Firefox + Yaru ${ISO_DATA.yaruVersion} • 25 Linguagens + VS Code`,
+  },
+  {
+    id: 'ubuntu-installer',
+    label: 'Instalar Ubuntu 26.04.1 LTS (Assistente Oficial)',
+    sub: 'Configura conta, disco, Firefox, VS Code, compiladores e tema Yaru',
   },
   {
     id: 'ubuntu-tty',
@@ -58,6 +63,9 @@ export function GrubScreen() {
     setSelected(id);
     if (id === 'ubuntu-desktop') {
       setBootTarget('desktop');
+      setStage('booting');
+    } else if (id === 'ubuntu-installer') {
+      setBootTarget('installer');
       setStage('booting');
     } else if (id === 'ubuntu-tty') {
       setBootTarget('terminal');

@@ -24,8 +24,8 @@ export function BootScreen() {
     }, 260);
     const doneTimer = window.setTimeout(() => {
       setStage(settings.lockPin ? 'locked' : 'desktop');
-      if (!settings.lockPin && bootTarget === 'terminal') {
-        openApp('terminal');
+      if (!settings.lockPin && (bootTarget === 'terminal' || bootTarget === 'installer')) {
+        openApp(bootTarget);
         setBootTarget('desktop');
       }
     }, 2100);

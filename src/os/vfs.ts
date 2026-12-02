@@ -194,7 +194,25 @@ SELECT COUNT(*) AS total_linguagens FROM linguagens;
         Documentos: makeDir('Documentos', {
           'notas.md': makeFile('notas.md', notesInit),
         }),
-        Downloads: makeDir('Downloads', {}),
+        Downloads: makeDir('Downloads', {
+          'vscode_1.109_arm64.deb': makeFile(
+            'vscode_1.109_arm64.deb',
+            JSON.stringify(
+              {
+                package: 'code',
+                title: 'Visual Studio Code',
+                version: '1.109.0-ubuntu26.04',
+                architecture: 'arm64',
+                size: '96.4 MB',
+                maintainer: 'Microsoft / Ubuntu Mobile Port',
+                description:
+                  'Editor de código completo com explorador de arquivos, terminal integrado e execução de 25+ linguagens.',
+              },
+              null,
+              2,
+            ),
+          ),
+        }),
         Imagens: makeDir('Imagens', {}),
         Projetos: makeDir('Projetos', {
           'app.js': makeFile(

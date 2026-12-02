@@ -1,10 +1,14 @@
 import {
   Activity,
   BatteryCharging,
+  Bell,
   Calculator,
+  Calendar,
   Code2,
+  Download,
   FileCode2,
   Folder,
+  Globe,
   Grid,
   LayoutGrid,
   Lock,
@@ -26,6 +30,8 @@ import { type FC, useEffect, useState } from 'react';
 import { CalculatorApp } from '../apps/CalculatorApp';
 import { EditorApp } from '../apps/EditorApp';
 import { FilesApp } from '../apps/FilesApp';
+import { FirefoxApp } from '../apps/FirefoxApp';
+import { InstallerApp } from '../apps/InstallerApp';
 import { MonitorApp } from '../apps/MonitorApp';
 import { NotesApp } from '../apps/NotesApp';
 import { SettingsApp } from '../apps/SettingsApp';
@@ -42,18 +48,20 @@ const APP_CATALOG: {
   bg: string;
   icon: FC<LucideProps>;
 }[] = [
+  { id: 'firefox', label: 'Firefox', bg: 'linear-gradient(135deg, #FF7139, #E66000)', icon: Globe },
   { id: 'terminal', label: 'Terminal', bg: 'linear-gradient(135deg, #4C1239, #300A24)', icon: Terminal },
   { id: 'files', label: 'Arquivos', bg: 'linear-gradient(135deg, #F97316, #E95420)', icon: Folder },
   { id: 'editor', label: 'Código', bg: 'linear-gradient(135deg, #2563EB, #1D4ED8)', icon: Code2 },
   { id: 'vscode', label: 'VS Code', bg: 'linear-gradient(135deg, #0098FF, #007ACC)', icon: FileCode2 },
   { id: 'software', label: 'Central', bg: 'linear-gradient(135deg, #F59E0B, #D97706)', icon: ShoppingBag },
+  { id: 'installer', label: 'Instalar', bg: 'linear-gradient(135deg, #E95420, #77216F)', icon: Download },
   { id: 'monitor', label: 'Monitor', bg: 'linear-gradient(135deg, #10B981, #047857)', icon: Activity },
   { id: 'settings', label: 'Ajustes', bg: 'linear-gradient(135deg, #64748B, #334155)', icon: Settings },
   { id: 'calculator', label: 'Calculadora', bg: 'linear-gradient(135deg, #0EA5E9, #0369A1)', icon: Calculator },
   { id: 'notes', label: 'Notas', bg: 'linear-gradient(135deg, #EC4899, #BE185D)', icon: StickyNote },
 ];
 
-const DOCK_IDS: AppId[] = ['terminal', 'files', 'editor', 'software', 'settings'];
+const DOCK_IDS: AppId[] = ['firefox', 'files', 'terminal', 'editor', 'software'];
 
 export function DesktopShell() {
   const {
@@ -80,6 +88,7 @@ export function DesktopShell() {
     new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }),
   );
   const [drawerFilter, setDrawerFilter] = useState('');
+  const [calendarOpen, setCalendarOpen] = useState(false);
 
   useEffect(() => {
     const t = window.setInterval(() => {
@@ -96,15 +105,24 @@ export function DesktopShell() {
 
   const activeWindow = windows.find((w) => w.id === activeWindowId) || null;
 
-  const visibleApps = APP_CATALOG.filter(
+  const desktopApps = APP_CATALOG.filter((app) => {
+    if (app.id === 'vscode') return isVsCodeInstalled;
+    if (app.id === 'installer') return !settings.isSystemInstalled;
+    return true;
+  });
+  const drawerApps = APP_CATALOG.filter(
     (app) => app.id !== 'vscode' || isVsCodeInstalled,
   );
   const dockIds: AppId[] = isVsCodeInstalled
-    ? ['terminal', 'files', 'vscode', 'software', 'settings']
+    ? ['firefox', 'files', 'terminal', 'vscode', 'software']
     : DOCK_IDS;
 
   const renderAppContent = (appId: AppId, filePath?: string) => {
     switch (appId) {
+      case 'firefox':
+        return <FirefoxApp initialPath={filePath} />;
+      case 'installer':
+        return <InstallerApp />;
       case 'terminal':
         return <TerminalApp />;
       case 'files':
@@ -146,6 +164,7 @@ export function DesktopShell() {
           onClick={() => {
             setDrawerOpen(false);
             setQuickSettingsOpen(false);
+            setCalendarOpen(false);
             setOverviewOpen((v) => !v);
           }}
         >
@@ -153,9 +172,19 @@ export function DesktopShell() {
           Atividades
         </button>
 
-        <span className="tabular" style={{ fontSize: 13, fontWeight: 700 }}>
+        <button
+          type="button"
+          className={`topbar-pill tabular ${calendarOpen ? 'active' : ''}`}
+          style={{ fontSize: 13, fontWeight: 700 }}
+          onClick={() => {
+            setOverviewOpen(false);
+            setDrawerOpen(false);
+            setQuickSettingsOpen(false);
+            setCalendarOpen((v) => !v);
+          }}
+        >
           {clock}
-        </span>
+        </button>
 
         <button
           type="button"
@@ -163,6 +192,7 @@ export function DesktopShell() {
           onClick={() => {
             setOverviewOpen(false);
             setDrawerOpen(false);
+            setCalendarOpen(false);
             setQuickSettingsOpen((v) => !v);
           }}
           aria-label="Configurações Rápidas GNOME"
@@ -176,7 +206,7 @@ export function DesktopShell() {
       {/* Área de Trabalho + Janela Aberta */}
       <main className="desktop-workspace">
         <div className="desktop-icons-grid">
-          {visibleApps.map((app) => {
+          {desktopApps.map((app) => {
             const Icon = app.icon;
             return (
               <button
@@ -266,6 +296,7 @@ export function DesktopShell() {
             onClick={() => {
               setOverviewOpen(false);
               setQuickSettingsOpen(false);
+              setCalendarOpen(false);
               setDrawerOpen((v) => !v);
             }}
             title="Mostrar Aplicativos"
@@ -274,6 +305,70 @@ export function DesktopShell() {
           </button>
         </div>
       </footer>
+
+      {/* Overlay: Calendário & Notificações GNOME */}
+      {calendarOpen && (() => {
+        const now = new Date();
+        const year = now.getFullYear();
+        const month = now.getMonth();
+        const firstDay = new Date(year, month, 1).getDay();
+        const daysInMonth = new Date(year, month + 1, 0).getDate();
+        const cells = Array.from({ length: firstDay + daysInMonth }, (_, i) =>
+          i < firstDay ? null : i - firstDay + 1,
+        );
+        return (
+          <div className="overlay-backdrop" onClick={() => setCalendarOpen(false)}>
+            <div className="qs-card" style={{ gap: 12 }} onClick={(e) => e.stopPropagation()}>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                <strong style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 14, textTransform: 'capitalize' }}>
+                  <Calendar size={16} color="var(--yaru-accent)" />
+                  {now.toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' })}
+                </strong>
+                <span className="tabular" style={{ fontSize: 12, color: '#9CA3AF' }}>{year}</span>
+              </div>
+
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gap: 4, textAlign: 'center', fontSize: 11.5 }}>
+                {['D', 'S', 'T', 'Q', 'Q', 'S', 'S'].map((d, idx) => (
+                  <div key={`${d}_${idx}`} style={{ color: '#9CA3AF', fontWeight: 700 }}>{d}</div>
+                ))}
+                {cells.map((day, idx) => {
+                  const isToday = day === now.getDate();
+                  return (
+                    <div
+                      key={idx}
+                      style={{
+                        padding: '5px 0',
+                        borderRadius: 999,
+                        background: isToday ? 'var(--yaru-accent)' : 'transparent',
+                        color: isToday ? '#fff' : day ? '#E5E7EB' : 'transparent',
+                        fontWeight: isToday ? 800 : 500,
+                      }}
+                    >
+                      {day ?? ''}
+                    </div>
+                  );
+                })}
+              </div>
+
+              <div style={{ borderTop: '1px solid rgba(255,255,255,0.12)', paddingTop: 10, display: 'flex', flexDirection: 'column', gap: 6 }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, fontWeight: 700, color: '#D1D5DB' }}>
+                  <Bell size={13} color="var(--yaru-accent)" /> Notificações do Sistema
+                </div>
+                <div style={{ fontSize: 12, background: 'rgba(255,255,255,0.06)', padding: '7px 9px', borderRadius: 8 }}>
+                  {settings.isSystemInstalled
+                    ? `Ubuntu ${ISO_DATA.distroName} instalado • ${ISO_DATA.totalPackages} pacotes ativos.`
+                    : 'Sessão Live ativa — toque em "Instalar" para configurar o sistema completo.'}
+                </div>
+                {isVsCodeInstalled && (
+                  <div style={{ fontSize: 12, background: 'rgba(0,122,204,0.18)', padding: '7px 9px', borderRadius: 8 }}>
+                    Visual Studio Code + 25 compiladores disponíveis.
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* Overlay: GNOME Quick Settings */}
       {quickSettingsOpen && (
@@ -467,7 +562,7 @@ export function DesktopShell() {
             style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 18 }}
             onClick={(e) => e.stopPropagation()}
           >
-            {visibleApps.filter((a) =>
+            {drawerApps.filter((a) =>
               a.label.toLowerCase().includes(drawerFilter.toLowerCase()),
             ).map((app) => {
               const Icon = app.icon;

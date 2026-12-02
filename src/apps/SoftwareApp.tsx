@@ -1,4 +1,16 @@
-import { Check, Code2, Cpu, Download, ExternalLink, Package, Plus, Search, Trash2 } from 'lucide-react';
+import {
+  Check,
+  Code2,
+  Cpu,
+  Download,
+  ExternalLink,
+  Globe,
+  HardDrive,
+  Package,
+  Plus,
+  Search,
+  Trash2,
+} from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { useUbuntu } from '../os/useUbuntuStore';
 import { ISO_DATA } from '../os/vfs';
@@ -18,6 +30,8 @@ const TOOLCHAIN_PACKAGES = [
   { pkg: 'swift', label: 'Swift 6.0' },
 ];
 
+type StoreTab = 'featured' | 'dev' | 'system' | 'iso';
+
 export function SoftwareApp() {
   const {
     installedExtra,
@@ -26,9 +40,12 @@ export function SoftwareApp() {
     installVsCode,
     uninstallVsCode,
     openApp,
+    settings,
   } = useUbuntu();
   const [query, setQuery] = useState('');
   const [customPkg, setCustomPkg] = useState('');
+  const [activeTab, setActiveTab] = useState<StoreTab>('featured');
+  const [aptStatus, setAptStatus] = useState<string | null>(null);
   const [installingCode, setInstallingCode] = useState(false);
 
   const results = useMemo(() => {
@@ -39,19 +56,33 @@ export function SoftwareApp() {
     return list.slice(0, 60);
   }, [query]);
 
+  const installWithProgress = (pkgName: string, onDone?: () => void) => {
+    setAptStatus(`Baixando ${pkgName} (archive.ubuntu.com/resolute)...`);
+    window.setTimeout(() => {
+      setAptStatus(`Desempacotando e configurando ${pkgName}...`);
+      window.setTimeout(() => {
+        if (pkgName === 'code') {
+          installVsCode();
+        } else {
+          setInstalledExtra((prev) => (prev.includes(pkgName) ? prev : [pkgName, ...prev]));
+        }
+        onDone?.();
+        setAptStatus(`${pkgName} instalado com sucesso via APT!`);
+        window.setTimeout(() => setAptStatus(null), 1800);
+      }, 280);
+    }, 260);
+  };
+
   const handleInstallVsCode = () => {
     if (installingCode) return;
     setInstallingCode(true);
-    window.setTimeout(() => {
-      installVsCode();
-      setInstallingCode(false);
-    }, 450);
+    installWithProgress('code', () => setInstallingCode(false));
   };
 
   const otherExtras = installedExtra.filter((p) => p !== 'code' && p !== 'vscode');
 
   return (
-    <div style={{ flex: 1, display: 'flex', flexDirection: 'column', minHeight: 0, padding: 10, gap: 10 }}>
+    <div style={{ flex: 1, display: 'flex', flexDirection: 'column', minHeight: 0, padding: 10, gap: 9 }}>
       <div style={{ position: 'relative' }}>
         <Search
           size={16}
@@ -60,163 +91,249 @@ export function SoftwareApp() {
         />
         <input
           className="yaru-input"
-          style={{ paddingLeft: 34 }}
+          style={{ paddingLeft: 34, fontSize: 16 }}
           placeholder={`Buscar nos ${ISO_DATA.totalPackages} pacotes reais da ISO...`}
           value={query}
-          onChange={(e) => setQuery(e.target.value)}
+          onChange={(e) => {
+            setQuery(e.target.value);
+            if (e.target.value.trim()) setActiveTab('iso');
+          }}
         />
       </div>
 
-      {/* Card em Destaque: Visual Studio Code instalável */}
-      <div
-        className="yaru-card"
-        style={{
-          display: 'flex',
-          flexDirection: 'column',
-          gap: 8,
-          border: '1px solid rgba(0, 122, 204, 0.45)',
-          background: 'linear-gradient(135deg, rgba(0,122,204,0.16), rgba(30,30,36,0.92))',
-        }}
-      >
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
-            <div
-              style={{
-                width: 40,
-                height: 40,
-                borderRadius: 10,
-                background: 'linear-gradient(135deg, #0098FF, #007ACC)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                flexShrink: 0,
-              }}
-            >
-              <Code2 size={22} color="#fff" />
-            </div>
-            <div style={{ minWidth: 0 }}>
-              <div style={{ fontSize: 14.5, fontWeight: 700, color: '#fff' }}>Visual Studio Code</div>
-              <div className="mono" style={{ fontSize: 11, color: '#93C5FD' }}>
-                code • 1.109.0-ubuntu26.04 (Mobile IDE)
-              </div>
-            </div>
-          </div>
-
-          {isVsCodeInstalled ? (
-            <span
-              style={{
-                fontSize: 11.5,
-                color: '#4ADE80',
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: 4,
-                fontWeight: 700,
-                flexShrink: 0,
-              }}
-            >
-              <Check size={13} /> Instalado
-            </span>
-          ) : null}
-        </div>
-
-        <div style={{ fontSize: 12, color: '#D1D5DB', lineHeight: 1.4 }}>
-          IDE completa com Explorador de arquivos, múltiplas abas, terminal integrado, Python, JS/Node e preview HTML5.
-        </div>
-
-        <div style={{ display: 'flex', gap: 8 }}>
-          {!isVsCodeInstalled ? (
-            <button
-              type="button"
-              className="yaru-btn"
-              onClick={handleInstallVsCode}
-              disabled={installingCode}
-              style={{
-                flex: 1,
-                background: '#007ACC',
-                color: '#fff',
-                border: 'none',
-                fontWeight: 700,
-              }}
-            >
-              <Download size={14} />
-              {installingCode ? 'Instalando pacote code...' : 'Instalar VS Code'}
-            </button>
-          ) : (
-            <>
-              <button
-                type="button"
-                className="yaru-btn"
-                onClick={() => openApp('vscode')}
-                style={{
-                  flex: 1,
-                  background: '#007ACC',
-                  color: '#fff',
-                  border: 'none',
-                  fontWeight: 700,
-                }}
-              >
-                <ExternalLink size={14} /> Abrir VS Code
-              </button>
-              <button type="button" className="yaru-btn" onClick={uninstallVsCode}>
-                <Trash2 size={13} color="#EF4444" /> Remover
-              </button>
-            </>
-          )}
-        </div>
+      {/* Categorias da Central Ubuntu */}
+      <div style={{ display: 'flex', gap: 6, overflowX: 'auto', flexShrink: 0 }}>
+        {[
+          { id: 'featured' as const, label: 'Destaques' },
+          { id: 'dev' as const, label: 'Desenvolvimento' },
+          { id: 'system' as const, label: 'Internet & Sistema' },
+          { id: 'iso' as const, label: `ISO (${ISO_DATA.totalPackages})` },
+        ].map((tab) => (
+          <button
+            key={tab.id}
+            type="button"
+            className={`yaru-btn ${activeTab === tab.id ? 'primary' : ''}`}
+            style={{ padding: '5px 10px', fontSize: 12, flexShrink: 0 }}
+            onClick={() => setActiveTab(tab.id)}
+          >
+            {tab.label}
+          </button>
+        ))}
       </div>
 
-      <form
-        onSubmit={(e) => {
-          e.preventDefault();
-          const raw = customPkg.trim();
-          const name = ['vscode', 'visual-studio-code'].includes(raw.toLowerCase()) ? 'code' : raw;
-          if (!name || installedExtra.includes(name)) return;
-          setInstalledExtra((prev) => [name, ...prev]);
-          setCustomPkg('');
-        }}
-        style={{ display: 'flex', gap: 6 }}
-      >
-        <input
-          className="yaru-input"
-          placeholder="apt install pacote extra (ex: code, htop, neovim, git)"
-          value={customPkg}
-          onChange={(e) => setCustomPkg(e.target.value)}
-        />
-        <button type="submit" className="yaru-btn primary">
-          <Plus size={14} /> APT
-        </button>
-      </form>
+      {aptStatus && (
+        <div
+          className="mono"
+          style={{
+            padding: '7px 10px',
+            borderRadius: 8,
+            background: '#1E293B',
+            color: '#93C5FD',
+            fontSize: 11.5,
+            border: '1px solid #3B82F6',
+          }}
+        >
+          {aptStatus}
+        </div>
+      )}
 
-      <div style={{ flex: 1, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 6 }}>
-        {/* Compiladores & Linguagens (APT) */}
-        <div className="yaru-card" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, fontWeight: 700 }}>
-            <Cpu size={15} color="var(--yaru-accent)" /> Compiladores & Linguagens (APT)
-          </div>
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-            {TOOLCHAIN_PACKAGES.map((tc) => {
-              const active =
-                installedExtra.includes(tc.pkg) ||
-                ISO_DATA.packages.some((p) => p.name === tc.pkg);
-              return (
-                <button
-                  key={tc.pkg}
-                  type="button"
-                  className={`yaru-btn ${active ? 'primary' : ''}`}
-                  style={{ padding: '4px 8px', fontSize: 11.5 }}
-                  onClick={() => {
-                    if (!installedExtra.includes(tc.pkg)) {
-                      setInstalledExtra((prev) => [tc.pkg, ...prev]);
-                    }
+      <div style={{ flex: 1, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 8 }}>
+        {/* Card VS Code */}
+        {(activeTab === 'featured' || activeTab === 'dev') && (
+          <div
+            className="yaru-card"
+            style={{
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 8,
+              border: '1px solid rgba(0, 122, 204, 0.45)',
+              background: 'linear-gradient(135deg, rgba(0,122,204,0.16), rgba(30,30,36,0.92))',
+            }}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
+                <div
+                  style={{
+                    width: 40,
+                    height: 40,
+                    borderRadius: 10,
+                    background: 'linear-gradient(135deg, #0098FF, #007ACC)',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    flexShrink: 0,
                   }}
                 >
-                  {active ? <Check size={12} /> : <Download size={12} />}
-                  {tc.label}
+                  <Code2 size={22} color="#fff" />
+                </div>
+                <div style={{ minWidth: 0 }}>
+                  <div style={{ fontSize: 14.5, fontWeight: 700, color: '#fff' }}>Visual Studio Code</div>
+                  <div className="mono" style={{ fontSize: 11, color: '#93C5FD' }}>
+                    code • 1.109.0-ubuntu26.04 (Mobile IDE)
+                  </div>
+                </div>
+              </div>
+
+              {isVsCodeInstalled ? (
+                <span style={{ fontSize: 11.5, color: '#4ADE80', display: 'inline-flex', alignItems: 'center', gap: 4, fontWeight: 700, flexShrink: 0 }}>
+                  <Check size={13} /> Instalado
+                </span>
+              ) : null}
+            </div>
+
+            <div style={{ fontSize: 12, color: '#D1D5DB', lineHeight: 1.4 }}>
+              IDE completa com Explorador, múltiplas abas, terminal integrado, entrada stdin e execução de 25+ linguagens.
+            </div>
+
+            <div style={{ display: 'flex', gap: 8 }}>
+              {!isVsCodeInstalled ? (
+                <button
+                  type="button"
+                  className="yaru-btn"
+                  onClick={handleInstallVsCode}
+                  disabled={installingCode}
+                  style={{ flex: 1, background: '#007ACC', color: '#fff', border: 'none', fontWeight: 700 }}
+                >
+                  <Download size={14} />
+                  {installingCode ? 'Instalando pacote code...' : 'Instalar VS Code'}
                 </button>
-              );
-            })}
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    className="yaru-btn"
+                    onClick={() => openApp('vscode')}
+                    style={{ flex: 1, background: '#007ACC', color: '#fff', border: 'none', fontWeight: 700 }}
+                  >
+                    <ExternalLink size={14} /> Abrir VS Code
+                  </button>
+                  <button type="button" className="yaru-btn" onClick={uninstallVsCode}>
+                    <Trash2 size={13} color="#EF4444" /> Remover
+                  </button>
+                </>
+              )}
+            </div>
           </div>
-        </div>
+        )}
+
+        {/* Card Firefox & Instalador Ubuntu */}
+        {(activeTab === 'featured' || activeTab === 'system') && (
+          <>
+            <div
+              className="yaru-card"
+              style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                <div
+                  style={{
+                    width: 38,
+                    height: 38,
+                    borderRadius: 10,
+                    background: 'linear-gradient(135deg, #FF7139, #E66000)',
+                    display: 'grid',
+                    placeItems: 'center',
+                    flexShrink: 0,
+                  }}
+                >
+                  <Globe size={20} color="#fff" />
+                </div>
+                <div>
+                  <strong style={{ fontSize: 14 }}>Mozilla Firefox</strong>
+                  <div style={{ fontSize: 11.5, color: '#22C55E' }}>Pré-instalado • Web & Reader iOS</div>
+                </div>
+              </div>
+              <button type="button" className="yaru-btn primary" onClick={() => openApp('firefox')}>
+                <ExternalLink size={13} /> Abrir
+              </button>
+            </div>
+
+            <div
+              className="yaru-card"
+              style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                <div
+                  style={{
+                    width: 38,
+                    height: 38,
+                    borderRadius: 10,
+                    background: 'linear-gradient(135deg, #E95420, #77216F)',
+                    display: 'grid',
+                    placeItems: 'center',
+                    flexShrink: 0,
+                  }}
+                >
+                  <HardDrive size={20} color="#fff" />
+                </div>
+                <div>
+                  <strong style={{ fontSize: 14 }}>Instalador do Ubuntu 26.04</strong>
+                  <div style={{ fontSize: 11.5, color: settings.isSystemInstalled ? '#22C55E' : '#FBBF24' }}>
+                    {settings.isSystemInstalled ? 'Sistema configurado e instalado' : 'Assistente de instalação disponível'}
+                  </div>
+                </div>
+              </div>
+              <button type="button" className="yaru-btn" onClick={() => openApp('installer')}>
+                Executar
+              </button>
+            </div>
+          </>
+        )}
+
+        {/* Toolchains APT */}
+        {(activeTab === 'featured' || activeTab === 'dev') && (
+          <div className="yaru-card" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, fontWeight: 700 }}>
+              <Cpu size={15} color="var(--yaru-accent)" /> Compiladores & Linguagens (APT)
+            </div>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+              {TOOLCHAIN_PACKAGES.map((tc) => {
+                const active =
+                  installedExtra.includes(tc.pkg) ||
+                  ISO_DATA.packages.some((p) => p.name === tc.pkg);
+                return (
+                  <button
+                    key={tc.pkg}
+                    type="button"
+                    className={`yaru-btn ${active ? 'primary' : ''}`}
+                    style={{ padding: '4px 8px', fontSize: 11.5 }}
+                    onClick={() => {
+                      if (!installedExtra.includes(tc.pkg)) {
+                        installWithProgress(tc.pkg);
+                      }
+                    }}
+                  >
+                    {active ? <Check size={12} /> : <Download size={12} />}
+                    {tc.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        {/* APT manual */}
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            const raw = customPkg.trim();
+            const name = ['vscode', 'visual-studio-code'].includes(raw.toLowerCase()) ? 'code' : raw;
+            if (!name || installedExtra.includes(name)) return;
+            setCustomPkg('');
+            installWithProgress(name);
+          }}
+          style={{ display: 'flex', gap: 6 }}
+        >
+          <input
+            className="yaru-input"
+            placeholder="apt install pacote extra (ex: code, htop, neovim, git)"
+            value={customPkg}
+            onChange={(e) => setCustomPkg(e.target.value)}
+            style={{ fontSize: 16 }}
+          />
+          <button type="submit" className="yaru-btn primary">
+            <Plus size={14} /> APT
+          </button>
+        </form>
 
         {otherExtras.map((pkgName) => (
           <div
@@ -238,37 +355,29 @@ export function SoftwareApp() {
           </div>
         ))}
 
-        {results.map((pkg) => (
-          <div
-            key={pkg.name}
-            className="yaru-card"
-            style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}
-          >
-            <div style={{ display: 'flex', alignItems: 'center', gap: 9, minWidth: 0 }}>
-              <Package size={18} color="var(--yaru-accent)" />
-              <div style={{ minWidth: 0 }}>
-                <div style={{ fontSize: 13.5, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                  {pkg.name}
-                </div>
-                <div className="mono" style={{ fontSize: 11, color: 'var(--yaru-text-dim)' }}>
-                  v{pkg.version}
+        {(activeTab === 'iso' || activeTab === 'featured') &&
+          results.map((pkg) => (
+            <div
+              key={pkg.name}
+              className="yaru-card"
+              style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: 9, minWidth: 0 }}>
+                <Package size={18} color="var(--yaru-accent)" />
+                <div style={{ minWidth: 0 }}>
+                  <div style={{ fontSize: 13.5, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    {pkg.name}
+                  </div>
+                  <div className="mono" style={{ fontSize: 11, color: 'var(--yaru-text-dim)' }}>
+                    v{pkg.version}
+                  </div>
                 </div>
               </div>
+              <span style={{ fontSize: 11, color: '#22C55E', display: 'inline-flex', alignItems: 'center', gap: 4, flexShrink: 0 }}>
+                <Check size={12} /> Na ISO
+              </span>
             </div>
-            <span
-              style={{
-                fontSize: 11,
-                color: '#22C55E',
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: 4,
-                flexShrink: 0,
-              }}
-            >
-              <Check size={12} /> Na ISO
-            </span>
-          </div>
-        ))}
+          ))}
       </div>
     </div>
   );

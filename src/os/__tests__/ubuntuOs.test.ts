@@ -355,4 +355,39 @@ SELECT COUNT(*) AS qtd FROM devs;
     expect(bash.isError).toBe(false);
     expect(bash.output).toContain('OK_BASH');
   });
+
+  it('opens Firefox and Ubuntu Installer from shell and includes sample .deb package in Downloads', () => {
+    const vfs = createInitialVfs();
+    expect(readFile(vfs, '/home/ubuntu/Downloads/vscode_1.109_arm64.deb')).toContain('"package": "code"');
+
+    const ctx = {
+      vfs,
+      cwd: '/home/ubuntu',
+      userName: 'ubuntu',
+      hostname: 'ubuntu-iphone',
+      history: [],
+      installedExtra: [],
+      uptimeSec: 120,
+    };
+
+    const ffUrl = executeShellLine('firefox https://ubuntu.com', ctx);
+    expect(ffUrl.effects).toContainEqual({
+      type: 'openApp',
+      appId: 'firefox',
+      filePath: 'https://ubuntu.com',
+    });
+
+    const ffLocal = executeShellLine('firefox Projetos/index.html', ctx);
+    expect(ffLocal.effects).toContainEqual({
+      type: 'openApp',
+      appId: 'firefox',
+      filePath: '/home/ubuntu/Projetos/index.html',
+    });
+
+    const inst = executeShellLine('ubuntu-installer', ctx);
+    expect(inst.effects).toContainEqual({
+      type: 'openApp',
+      appId: 'installer',
+    });
+  });
 });

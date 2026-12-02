@@ -28,8 +28,8 @@ export function LockScreen() {
     if (!settings.lockPin || pin === settings.lockPin) {
       setError(false);
       setStage('desktop');
-      if (bootTarget === 'terminal') {
-        openApp('terminal');
+      if (bootTarget === 'terminal' || bootTarget === 'installer') {
+        openApp(bootTarget);
         setBootTarget('desktop');
       }
     } else {

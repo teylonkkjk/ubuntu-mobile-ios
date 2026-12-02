@@ -5,7 +5,7 @@ import { useUbuntu, YARU_ACCENTS } from '../os/useUbuntuStore';
 import { ISO_DATA } from '../os/vfs';
 
 export function SettingsApp() {
-  const { settings, updateSettings, resetFileSystem, rebootSystem } = useUbuntu();
+  const { settings, updateSettings, resetFileSystem, rebootSystem, openApp } = useUbuntu();
   const [pinInput, setPinInput] = useState('');
   const [notice, setNotice] = useState('');
 
@@ -220,6 +220,15 @@ export function SettingsApp() {
             Abrir Menu GRUB Agora
           </button>
         </div>
+
+        <button
+          type="button"
+          className="yaru-btn primary"
+          style={{ fontSize: 12 }}
+          onClick={() => openApp('installer')}
+        >
+          Abrir Assistente de Instalação do Ubuntu 26.04
+        </button>
       </div>
 
       {/* Sobre Real da ISO */}

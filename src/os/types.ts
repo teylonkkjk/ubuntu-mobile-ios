@@ -30,6 +30,8 @@ export interface IsoData {
 }
 
 export type AppId =
+  | 'firefox'
+  | 'installer'
   | 'terminal'
   | 'files'
   | 'editor'
@@ -59,4 +61,6 @@ export interface UbuntuSettings {
   compilerMode: 'auto' | 'cloud' | 'local';
   customCompilerUrl: string;
   showGrubMenu: boolean;
+  isSystemInstalled: boolean;
+  systemLanguage: string;
 }

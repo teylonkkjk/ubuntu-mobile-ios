@@ -14,7 +14,7 @@ const SETTINGS_KEY = 'ubuntu_mobile_settings_v1';
 const EXTRA_PKGS_KEY = 'ubuntu_mobile_extra_pkgs_v1';
 
 export type PowerStage = 'grub' | 'booting' | 'locked' | 'desktop';
-export type BootTarget = 'desktop' | 'terminal';
+export type BootTarget = 'desktop' | 'terminal' | 'installer';
 
 export const YARU_ACCENTS = [
   { name: 'Laranja Ubuntu', color: '#E95420' },
@@ -30,6 +30,8 @@ export const YARU_ACCENTS = [
 ];
 
 const APP_TITLES: Record<AppId, string> = {
+  firefox: 'Firefox',
+  installer: 'Instalar Ubuntu 26.04',
   terminal: 'Terminal',
   files: 'Arquivos',
   editor: 'Editor de Código',
@@ -52,6 +54,8 @@ const DEFAULT_SETTINGS: UbuntuSettings = {
   compilerMode: 'auto',
   customCompilerUrl: '',
   showGrubMenu: true,
+  isSystemInstalled: false,
+  systemLanguage: 'pt-BR',
 };
 
 interface UbuntuContextValue {
