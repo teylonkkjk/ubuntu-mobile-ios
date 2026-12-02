@@ -1,6 +1,7 @@
-import { FilePlus2, Play, Save, X } from 'lucide-react';
+import { FilePlus2, Play, Save, Terminal as StdinIcon, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { type CodeRunResult, detectLanguage, runCodeSource } from '../os/codeRunner';
+import { type CodeRunResult, detectLanguage, executeCodeUniversal } from '../os/codeRunner';
+import { findLanguageByPath, LANGUAGE_CATALOG, type LanguageSpec } from '../os/remoteCompiler';
 import { executeShellLine } from '../os/shellEngine';
 import { useUbuntu } from '../os/useUbuntuStore';
 import { findNodes, mkdir, normalizePath, readFile, writeFile, type VfsNode } from '../os/vfs';
@@ -30,13 +31,16 @@ export function EditorApp({ initialPath }: { initialPath?: string }) {
   const initialTarget = normalizePath(initialPath || '/home/ubuntu/ola.py', cwd);
   const [filePath, setFilePath] = useState(initialTarget);
   const [content, setContent] = useState(() => readFile(vfs, initialTarget) ?? '');
+  const [stdinText, setStdinText] = useState('');
+  const [showStdin, setShowStdin] = useState(false);
+  const [showNewLangs, setShowNewLangs] = useState(false);
+  const [isRunning, setIsRunning] = useState(false);
   const [runResult, setRunResult] = useState<CodeRunResult | null>(null);
   const [savedFlag, setSavedFlag] = useState(false);
 
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const lastInitialRef = useRef<string | undefined>(initialPath);
 
-  // Carrega somente na montagem ou quando initialPath mudar (NUNCA observar `vfs`, senão apaga a saída!)
   useEffect(() => {
     const target = normalizePath(initialPath || '/home/ubuntu/ola.py', '/home/ubuntu');
     if (lastInitialRef.current === initialPath && filePath === target) return;
@@ -49,10 +53,7 @@ export function EditorApp({ initialPath }: { initialPath?: string }) {
 
   const knownFiles = useMemo(() => {
     const all = findNodes(vfs, '/home/ubuntu');
-    return all.filter((p) => {
-      if (p === '/home/ubuntu') return false;
-      return readFile(vfs, p) !== null;
-    });
+    return all.filter((p) => p !== '/home/ubuntu' && readFile(vfs, p) !== null);
   }, [vfs]);
 
   const openExistingFile = (path: string) => {
@@ -62,11 +63,13 @@ export function EditorApp({ initialPath }: { initialPath?: string }) {
     setRunResult(null);
   };
 
-  const handleNewFile = () => {
-    const name = `/home/ubuntu/script_${Math.floor(Date.now() / 1000) % 10000}.py`;
-    setFilePath(name);
-    setContent('print("Olá do Ubuntu 26.04 Mobile!")\nfor i in range(1, 4):\n    print(f"Passo {i}")\n');
+  const handleCreateFromLanguage = (spec: LanguageSpec) => {
+    const target = `/home/ubuntu/Projetos/${spec.defaultFilename}`;
+    setFilePath(target);
+    setContent(spec.templateCode);
+    setVfs((prev) => ensureDirAndWrite(prev, target, spec.templateCode));
     setRunResult(null);
+    setShowNewLangs(false);
   };
 
   const handleSave = () => {
@@ -87,7 +90,9 @@ export function EditorApp({ initialPath }: { initialPath?: string }) {
     }
   };
 
-  const handleRun = () => {
+  const handleRun = async () => {
+    if (isRunning) return;
+    setIsRunning(true);
     try {
       const norm = normalizePath(filePath, cwd);
       setFilePath(norm);
@@ -95,26 +100,33 @@ export function EditorApp({ initialPath }: { initialPath?: string }) {
       let workingCwd = cwd;
       let workingExtra = installedExtra;
 
-      const result = runCodeSource(norm, content, (bashScript) => {
-        const outLines: string[] = [];
-        for (const raw of bashScript.split(/\r?\n/)) {
-          const t = raw.trim();
-          if (!t || t.startsWith('#')) continue;
-          const res = executeShellLine(t, {
-            vfs: workingVfs,
-            cwd: workingCwd,
-            userName: settings.userName,
-            hostname: settings.hostname,
-            history: [],
-            installedExtra: workingExtra,
-            uptimeSec,
-          });
-          workingVfs = res.vfs;
-          workingCwd = res.cwd;
-          workingExtra = res.installedExtra;
-          if (res.output) outLines.push(res.output);
-        }
-        return outLines.join('\n');
+      const result = await executeCodeUniversal({
+        filePath: norm,
+        source: content,
+        stdin: stdinText,
+        mode: settings.compilerMode,
+        customServerUrl: settings.customCompilerUrl,
+        runBash: (bashScript) => {
+          const outLines: string[] = [];
+          for (const raw of bashScript.split(/\r?\n/)) {
+            const t = raw.trim();
+            if (!t || t.startsWith('#')) continue;
+            const res = executeShellLine(t, {
+              vfs: workingVfs,
+              cwd: workingCwd,
+              userName: settings.userName,
+              hostname: settings.hostname,
+              history: [],
+              installedExtra: workingExtra,
+              uptimeSec,
+            });
+            workingVfs = res.vfs;
+            workingCwd = res.cwd;
+            workingExtra = res.installedExtra;
+            if (res.output) outLines.push(res.output);
+          }
+          return outLines.join('\n');
+        },
       });
 
       setVfs(workingVfs);
@@ -129,6 +141,8 @@ export function EditorApp({ initialPath }: { initialPath?: string }) {
         durationMs: 1,
         language: 'Erro',
       });
+    } finally {
+      setIsRunning(false);
     }
   };
 
@@ -142,21 +156,23 @@ export function EditorApp({ initialPath }: { initialPath?: string }) {
     const end = el.selectionEnd ?? content.length;
     const next = content.slice(0, start) + token + content.slice(end);
     setContent(next);
-    const cursorPos = token.length === 2 && (token === '()' || token === '{}' || token === '[]')
-      ? start + 1
-      : start + token.length;
+    const cursorPos =
+      token.length === 2 && (token === '()' || token === '{}' || token === '[]')
+        ? start + 1
+        : start + token.length;
     window.requestAnimationFrame(() => {
       el.focus();
       el.setSelectionRange(cursorPos, cursorPos);
     });
   };
 
-  const lang = detectLanguage(filePath, content);
+  const remoteSpec = findLanguageByPath(filePath, content);
+  const langBadge = remoteSpec ? remoteSpec.runtimeLabel : detectLanguage(filePath, content).toUpperCase();
   const lineCount = content ? content.split('\n').length : 1;
 
   return (
-    <div style={{ flex: 1, display: 'flex', flexDirection: 'column', minHeight: 0 }}>
-      {/* Seletor rápido de arquivos do sistema */}
+    <div style={{ flex: 1, display: 'flex', flexDirection: 'column', minHeight: 0, position: 'relative' }}>
+      {/* Seletor rápido de arquivos + Nova Linguagem (25+) */}
       <div
         style={{
           display: 'flex',
@@ -170,14 +186,13 @@ export function EditorApp({ initialPath }: { initialPath?: string }) {
       >
         <button
           type="button"
-          className="yaru-btn"
+          className={`yaru-btn ${showNewLangs ? 'primary' : ''}`}
           style={{ padding: '4px 8px', fontSize: 12, flexShrink: 0 }}
-          onClick={handleNewFile}
-          title="Criar novo script Python"
+          onClick={() => setShowNewLangs((v) => !v)}
         >
-          <FilePlus2 size={13} /> Novo
+          <FilePlus2 size={13} /> + Linguagem
         </button>
-        {knownFiles.slice(0, 10).map((f) => {
+        {knownFiles.slice(0, 12).map((f) => {
           const shortName = f.split('/').pop() || f;
           const active = f === normalizePath(filePath, cwd);
           return (
@@ -194,7 +209,41 @@ export function EditorApp({ initialPath }: { initialPath?: string }) {
         })}
       </div>
 
-      {/* Barra de caminho + Salvar / Executar */}
+      {/* Menu 25 Linguagens */}
+      {showNewLangs && (
+        <div
+          style={{
+            padding: 10,
+            background: '#18181F',
+            borderBottom: '1px solid var(--yaru-border)',
+            maxHeight: 200,
+            overflowY: 'auto',
+          }}
+        >
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
+            <strong style={{ fontSize: 12 }}>Criar arquivo pronto em 25+ linguagens:</strong>
+            <button type="button" className="yaru-btn" style={{ padding: '2px 6px' }} onClick={() => setShowNewLangs(false)}>
+              <X size={13} />
+            </button>
+          </div>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+            {LANGUAGE_CATALOG.map((spec) => (
+              <button
+                key={spec.id}
+                type="button"
+                className="yaru-btn"
+                style={{ padding: '5px 9px', fontSize: 11.5 }}
+                onClick={() => handleCreateFromLanguage(spec)}
+              >
+                <span style={{ width: 8, height: 8, borderRadius: '50%', background: spec.color }} />
+                {spec.label} ({spec.extensions[0]})
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Barra de caminho + Stdin + Salvar / Executar */}
       <div
         style={{
           display: 'flex',
@@ -214,16 +263,58 @@ export function EditorApp({ initialPath }: { initialPath?: string }) {
           autoCorrect="off"
           spellCheck={false}
         />
+        <button
+          type="button"
+          className={`yaru-btn ${showStdin ? 'primary' : ''}`}
+          onClick={() => setShowStdin((v) => !v)}
+          title="Entrada stdin"
+        >
+          <StdinIcon size={14} />
+        </button>
         <button type="button" className="yaru-btn" onClick={handleSave}>
           <Save size={14} />
           {savedFlag ? 'Salvo!' : 'Salvar'}
         </button>
-        <button type="button" className="yaru-btn primary" onClick={handleRun}>
-          <Play size={14} /> Executar
+        <button type="button" className="yaru-btn primary" onClick={handleRun} disabled={isRunning}>
+          <Play size={14} /> {isRunning ? 'Rodando...' : 'Executar'}
         </button>
       </div>
 
-      {/* Barra touch de símbolos de programação para iPhone */}
+      {showStdin && (
+        <div
+          style={{
+            padding: '6px 10px',
+            background: '#1E1B24',
+            borderBottom: '1px solid var(--yaru-border)',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 4,
+          }}
+        >
+          <span style={{ fontSize: 11, color: '#9CA3AF' }}>
+            Entrada padrão (stdin — usada por input(), scanf(), std::cin, Scanner...):
+          </span>
+          <textarea
+            className="mono"
+            rows={2}
+            value={stdinText}
+            onChange={(e) => setStdinText(e.target.value)}
+            placeholder="Ex: 21"
+            style={{
+              width: '100%',
+              background: '#111015',
+              color: '#F3F4F6',
+              border: '1px solid #374151',
+              borderRadius: 6,
+              padding: 6,
+              fontSize: 16,
+              resize: 'none',
+            }}
+          />
+        </div>
+      )}
+
+      {/* Barra touch de símbolos */}
       <div
         style={{
           display: 'flex',
@@ -236,7 +327,7 @@ export function EditorApp({ initialPath }: { initialPath?: string }) {
         }}
       >
         <span style={{ fontSize: 11, color: 'var(--yaru-text-dim)', marginRight: 4, flexShrink: 0 }}>
-          {lang.toUpperCase()} • {lineCount}L
+          {langBadge} • {lineCount}L
         </span>
         {QUICK_SYMBOLS.map((sym) => (
           <button
@@ -278,7 +369,7 @@ export function EditorApp({ initialPath }: { initialPath?: string }) {
           style={{
             display: 'flex',
             flexDirection: 'column',
-            maxHeight: runResult.isHtmlPreview ? 240 : 190,
+            maxHeight: runResult.isHtmlPreview ? 240 : 200,
             borderTop: '1px solid var(--yaru-border)',
             background: '#1E0818',
           }}

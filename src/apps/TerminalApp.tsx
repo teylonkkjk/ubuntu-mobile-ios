@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
+import { executeCodeUniversal } from '../os/codeRunner';
 import { executeShellLine, getAutocompleteSuggestions } from '../os/shellEngine';
-import { ISO_DATA } from '../os/vfs';
+import { ISO_DATA, readFile } from '../os/vfs';
 import { useUbuntu } from '../os/useUbuntuStore';
 
 interface TermEntry {
@@ -108,6 +109,24 @@ export function TerminalApp() {
         openApp(eff.appId, eff.filePath);
       } else if (eff.type === 'reboot') {
         rebootSystem();
+      } else if (eff.type === 'runRemoteCode') {
+        const src = readFile(res.vfs, eff.filePath) ?? '';
+        void executeCodeUniversal({
+          filePath: eff.filePath,
+          source: src,
+          mode: eff.languageId === 'python' || eff.languageId === 'sql' ? 'cloud' : settings.compilerMode,
+          customServerUrl: settings.customCompilerUrl,
+          languageId: eff.languageId,
+          runBash: () => '',
+        }).then((codeRes) => {
+          setEntries((prev) => [
+            ...prev,
+            {
+              id: `rem_${Date.now()}_${Math.random()}`,
+              output: `[${codeRes.language} • exit ${codeRes.exitCode} • ${codeRes.durationMs}ms]\n${codeRes.output}`,
+            },
+          ]);
+        });
       }
     }
   };
@@ -285,6 +304,7 @@ export function TerminalApp() {
             border: 'none',
             outline: 'none',
             color: '#fff',
+            fontSize: 16,
           }}
         />
         <button

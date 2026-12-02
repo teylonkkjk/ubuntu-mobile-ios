@@ -13,7 +13,8 @@ const VFS_KEY = 'ubuntu_mobile_vfs_v1';
 const SETTINGS_KEY = 'ubuntu_mobile_settings_v1';
 const EXTRA_PKGS_KEY = 'ubuntu_mobile_extra_pkgs_v1';
 
-export type PowerStage = 'booting' | 'locked' | 'desktop';
+export type PowerStage = 'grub' | 'booting' | 'locked' | 'desktop';
+export type BootTarget = 'desktop' | 'terminal';
 
 export const YARU_ACCENTS = [
   { name: 'Laranja Ubuntu', color: '#E95420' },
@@ -48,11 +49,16 @@ const DEFAULT_SETTINGS: UbuntuSettings = {
   wallpaperId: ISO_DATA.wallpapers[0]?.id || 'resolute-dark',
   brightness: 100,
   lockPin: null,
+  compilerMode: 'auto',
+  customCompilerUrl: '',
+  showGrubMenu: true,
 };
 
 interface UbuntuContextValue {
   stage: PowerStage;
   setStage: (s: PowerStage) => void;
+  bootTarget: BootTarget;
+  setBootTarget: (t: BootTarget) => void;
   vfs: VfsNode;
   setVfs: React.Dispatch<React.SetStateAction<VfsNode>>;
   cwd: string;
@@ -118,10 +124,13 @@ function loadExtraPkgs(): string[] {
 }
 
 export function UbuntuProvider({ children }: { children: React.ReactNode }) {
-  const [stage, setStage] = useState<PowerStage>('booting');
+  const [settings, setSettings] = useState<UbuntuSettings>(loadSettings);
+  const [stage, setStage] = useState<PowerStage>(() =>
+    settings.showGrubMenu ? 'grub' : 'booting',
+  );
+  const [bootTarget, setBootTarget] = useState<BootTarget>('desktop');
   const [vfs, setVfs] = useState<VfsNode>(loadVfs);
   const [cwd, setCwd] = useState<string>('/home/ubuntu');
-  const [settings, setSettings] = useState<UbuntuSettings>(loadSettings);
   const [installedExtra, setInstalledExtra] = useState<string[]>(loadExtraPkgs);
   const [windows, setWindows] = useState<OpenAppWindow[]>([]);
   const [activeWindowId, setActiveWindowId] = useState<string | null>(null);
@@ -215,8 +224,8 @@ export function UbuntuProvider({ children }: { children: React.ReactNode }) {
     setDrawerOpen(false);
     setQuickSettingsOpen(false);
     setUptimeSec(1);
-    setStage('booting');
-  }, []);
+    setStage(settings.showGrubMenu ? 'grub' : 'booting');
+  }, [settings.showGrubMenu]);
 
   const resetFileSystem = useCallback(() => {
     setVfs(createInitialVfs());
@@ -251,6 +260,8 @@ export function UbuntuProvider({ children }: { children: React.ReactNode }) {
     () => ({
       stage,
       setStage,
+      bootTarget,
+      setBootTarget,
       vfs,
       setVfs,
       cwd,
@@ -281,6 +292,7 @@ export function UbuntuProvider({ children }: { children: React.ReactNode }) {
     }),
     [
       stage,
+      bootTarget,
       vfs,
       cwd,
       settings,

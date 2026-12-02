@@ -1,3 +1,5 @@
+import { findLanguageById, findLanguageByPath, runRemoteCompiler } from './remoteCompiler';
+
 export interface CodeRunResult {
   output: string;
   isError: boolean;
@@ -8,7 +10,7 @@ export interface CodeRunResult {
   htmlContent?: string;
 }
 
-export type CodeLanguage = 'python' | 'javascript' | 'typescript' | 'bash' | 'html' | 'text';
+export type CodeLanguage = 'python' | 'javascript' | 'typescript' | 'bash' | 'html' | 'sql' | 'text';
 
 export function detectLanguage(filePath: string, source = ''): CodeLanguage {
   const clean = filePath.trim().toLowerCase();
@@ -17,6 +19,7 @@ export function detectLanguage(filePath: string, source = ''): CodeLanguage {
   if (clean.endsWith('.ts') || clean.endsWith('.tsx')) return 'typescript';
   if (clean.endsWith('.sh') || clean.endsWith('.bash')) return 'bash';
   if (clean.endsWith('.html') || clean.endsWith('.htm')) return 'html';
+  if (clean.endsWith('.sql')) return 'sql';
 
   const firstLine = source.split(/\r?\n/, 1)[0]?.trim() || '';
   if (firstLine.startsWith('#!') && firstLine.includes('python')) return 'python';
@@ -1271,6 +1274,33 @@ function compileBlock(
       continue;
     }
 
+    // class Name:
+    const classMatch = text.match(/^class\s+([A-Za-z_]\w*)(?:\([^)]*\))?\s*:$/);
+    if (classMatch) {
+      const clsName = classMatch[1];
+      const bStart = i + 1;
+      if (bStart >= lines.length || lines[bStart].indent <= cur.indent) {
+        throw new Error(`IndentationError: bloco esperado após 'class' na linha ${cur.lineNo}`);
+      }
+      const clsBody = compileBlock(lines, bStart, lines[bStart].indent);
+      const fnNames: string[] = [];
+      const fnRegex = /^function\s+([A-Za-z_]\w*)\(/gm;
+      let m: RegExpExecArray | null;
+      while ((m = fnRegex.exec(clsBody.js)) !== null) {
+        fnNames.push(m[1]);
+      }
+      const bindMethods = fnNames
+        .filter((n) => n !== '__init__')
+        .map((n) => `  __self.${n} = function(...__ma) { return ${n}(__self, ...__ma); };`)
+        .join('\n');
+      const initCall = fnNames.includes('__init__') ? '  __init__(__self, ...__args);' : '';
+      out.push(
+        `function ${clsName}(...__args) {\n${clsBody.js}\n  var __self = {};\n${bindMethods}\n${initCall}\n  return __self;\n}`,
+      );
+      i = clsBody.nextIdx;
+      continue;
+    }
+
     // try: / except ...:
     if (/^try\s*:$/.test(text)) {
       const bStart = i + 1;
@@ -1352,10 +1382,10 @@ function compileAssign(lhs: string, op: string, rhs: string): string {
     const targets = splitTopLevelCommas(lhs);
     if (targets.length > 1) {
       return `var __unpack = __iter(${rhsJs});\n${targets
-        .map((t, idx) => `var ${t} = __unpack[${idx}];`)
+        .map((t, idx) => (t.includes('.') ? `${t} = __unpack[${idx}];` : `var ${t} = __unpack[${idx}];`))
         .join('\n')}`;
     }
-    return `var ${lhs} = ${rhsJs};`;
+    return lhs.includes('.') ? `${lhs} = ${rhsJs};` : `var ${lhs} = ${rhsJs};`;
   }
 
   // Augmented: +=, -=, *=, /=, //=, %=, **=
@@ -1480,8 +1510,10 @@ function createStdLibModules(out: string[]) {
   };
 }
 
-export function runPython(source: string): { output: string; isError: boolean } {
+export function runPython(source: string, stdin = ''): { output: string; isError: boolean } {
   const out: string[] = [];
+  const stdinLines = stdin ? stdin.split(/\r?\n/) : [];
+  let stdinCursor = 0;
   try {
     const lines = joinLogicalLines(source);
     if (lines.length === 0) {
@@ -1590,6 +1622,9 @@ export function runPython(source: string): { output: string; isError: boolean } 
 
     const input = (prompt = '') => {
       if (prompt) out.push(String(prompt));
+      if (stdinCursor < stdinLines.length) {
+        return stdinLines[stdinCursor++];
+      }
       return '';
     };
 
@@ -1723,13 +1758,298 @@ export function runJavaScript(
 }
 
 // ---------------------------------------------------------------------------
-// Unified Runner for Editor & VS Code
+// Local SQLite-like SQL Engine (Offline)
+// ---------------------------------------------------------------------------
+
+type SqlVal = string | number | null;
+type SqlRow = Record<string, SqlVal>;
+
+function splitSqlStatements(source: string): string[] {
+  const cleaned = source.replace(/--[^\r\n]*/g, '');
+  const stmts: string[] = [];
+  let cur = '';
+  let quote: string | null = null;
+  for (let i = 0; i < cleaned.length; i++) {
+    const ch = cleaned[i];
+    if (quote) {
+      cur += ch;
+      if (ch === quote) quote = null;
+      continue;
+    }
+    if (ch === "'" || ch === '"') {
+      quote = ch;
+      cur += ch;
+    } else if (ch === ';') {
+      if (cur.trim()) stmts.push(cur.trim());
+      cur = '';
+    } else {
+      cur += ch;
+    }
+  }
+  if (cur.trim()) stmts.push(cur.trim());
+  return stmts;
+}
+
+function parseSqlLiteral(tok: string): SqlVal {
+  const t = tok.trim();
+  if (/^null$/i.test(t)) return null;
+  if ((t.startsWith("'") && t.endsWith("'")) || (t.startsWith('"') && t.endsWith('"'))) {
+    return t.slice(1, -1);
+  }
+  const n = Number(t);
+  return Number.isNaN(n) ? t : n;
+}
+
+function splitSqlArgs(str: string): string[] {
+  const res: string[] = [];
+  let cur = '';
+  let quote: string | null = null;
+  let depth = 0;
+  for (let i = 0; i < str.length; i++) {
+    const ch = str[i];
+    if (quote) {
+      cur += ch;
+      if (ch === quote) quote = null;
+      continue;
+    }
+    if (ch === "'" || ch === '"') {
+      quote = ch;
+      cur += ch;
+    } else if (ch === '(') {
+      depth++;
+      cur += ch;
+    } else if (ch === ')') {
+      depth--;
+      cur += ch;
+    } else if (ch === ',' && depth === 0) {
+      res.push(cur.trim());
+      cur = '';
+    } else {
+      cur += ch;
+    }
+  }
+  if (cur.trim()) res.push(cur.trim());
+  return res;
+}
+
+function matchSqlWhere(row: SqlRow, whereExpr?: string): boolean {
+  if (!whereExpr) return true;
+  const parts = whereExpr.split(/\s+AND\s+/i);
+  for (const part of parts) {
+    const m = part.trim().match(/^([A-Za-z_]\w*)\s*(=|!=|<>|<=|>=|<|>|LIKE)\s*(.+)$/i);
+    if (!m) throw new Error(`Expressão WHERE não suportada localmente: ${part}`);
+    const [, col, rawOp, rhsRaw] = m;
+    const val = row[col];
+    const rhs = parseSqlLiteral(rhsRaw);
+    const op = rawOp.toUpperCase();
+    if (op === '=') {
+      if (val !== rhs) return false;
+    } else if (op === '!=' || op === '<>') {
+      if (val === rhs) return false;
+    } else if (op === '<') {
+      if (!(Number(val) < Number(rhs))) return false;
+    } else if (op === '<=') {
+      if (!(Number(val) <= Number(rhs))) return false;
+    } else if (op === '>') {
+      if (!(Number(val) > Number(rhs))) return false;
+    } else if (op === '>=') {
+      if (!(Number(val) >= Number(rhs))) return false;
+    } else if (op === 'LIKE') {
+      const pattern = String(rhs ?? '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/%/g, '.*').replace(/_/g, '.');
+      if (!new RegExp(`^${pattern}$`, 'i').test(String(val ?? ''))) return false;
+    }
+  }
+  return true;
+}
+
+function formatAsciiTable(cols: string[], rows: SqlRow[]): string {
+  if (cols.length === 0) return '(0 colunas)';
+  const widths = cols.map((c) =>
+    Math.max(c.length, ...rows.map((r) => String(r[c] ?? 'NULL').length)),
+  );
+  const sep = '+-' + widths.map((w) => '-'.repeat(w)).join('-+-') + '-+';
+  const hdr = '| ' + cols.map((c, i) => c.padEnd(widths[i])).join(' | ') + ' |';
+  const body = rows.map(
+    (r) => '| ' + cols.map((c, i) => String(r[c] ?? 'NULL').padEnd(widths[i])).join(' | ') + ' |',
+  );
+  return [sep, hdr, sep, ...body, sep].join('\n');
+}
+
+export function runSqlLocal(source: string): { output: string; isError: boolean; needsRemote?: boolean } {
+  const tables: Record<string, { cols: string[]; rows: SqlRow[] }> = {};
+  const outputs: string[] = [];
+
+  try {
+    const stmts = splitSqlStatements(source);
+    if (stmts.length === 0) return { output: '', isError: false };
+
+    for (const stmt of stmts) {
+      const upper = stmt.trim().toUpperCase();
+
+      if (/^CREATE\s+TABLE\s+/i.test(stmt)) {
+        const m = stmt.match(/^CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?([A-Za-z_]\w*)\s*\(([\s\S]+)\)$/i);
+        if (!m) return { output: `SQL Syntax Error em CREATE TABLE: ${stmt}`, isError: true };
+        const [, tName, colsBody] = m;
+        const cols = splitSqlArgs(colsBody).map((def) => def.trim().split(/\s+/)[0]);
+        tables[tName] = { cols, rows: [] };
+        continue;
+      }
+
+      if (/^INSERT\s+INTO\s+/i.test(stmt)) {
+        const m = stmt.match(
+          /^INSERT\s+INTO\s+([A-Za-z_]\w*)\s*(?:\(([^)]+)\))?\s*VALUES\s*\(([\s\S]+)\)$/i,
+        );
+        if (!m) return { output: `SQL Syntax Error em INSERT: ${stmt}`, isError: true };
+        const [, tName, explicitCols, valsBody] = m;
+        const tbl = tables[tName];
+        if (!tbl) throw new Error(`Tabela inexistente: ${tName}`);
+        const targetCols = explicitCols
+          ? splitSqlArgs(explicitCols).map((c) => c.trim())
+          : tbl.cols;
+        const vals = splitSqlArgs(valsBody).map(parseSqlLiteral);
+        const row: SqlRow = {};
+        for (const c of tbl.cols) row[c] = null;
+        targetCols.forEach((c, idx) => {
+          row[c] = vals[idx] ?? null;
+        });
+        tbl.rows.push(row);
+        continue;
+      }
+
+      if (/^SELECT\s+/i.test(stmt)) {
+        if (/\bJOIN\b|\bGROUP\s+BY\b|\bUNION\b/i.test(upper)) {
+          return {
+            output: 'Consulta SQL avançada requer SQLite 3.46 real (online).',
+            isError: true,
+            needsRemote: true,
+          };
+        }
+        const m = stmt.match(
+          /^SELECT\s+([\s\S]+?)\s+FROM\s+([A-Za-z_]\w*)(?:\s+WHERE\s+([\s\S]+?))?(?:\s+ORDER\s+BY\s+([A-Za-z_]\w*)(?:\s+(ASC|DESC))?)?(?:\s+LIMIT\s+(\d+))?$/i,
+        );
+        if (!m) {
+          return {
+            output: `SQL não suportado offline: ${stmt}`,
+            isError: true,
+            needsRemote: true,
+          };
+        }
+        const [, rawCols, tName, whereExpr, orderCol, orderDir, limitStr] = m;
+        const tbl = tables[tName];
+        if (!tbl) throw new Error(`no such table: ${tName}`);
+
+        let filtered = tbl.rows.filter((r) => matchSqlWhere(r, whereExpr));
+        if (orderCol) {
+          const dir = orderDir?.toUpperCase() === 'DESC' ? -1 : 1;
+          filtered = [...filtered].sort((a, b) => {
+            const va = a[orderCol];
+            const vb = b[orderCol];
+            if (typeof va === 'number' && typeof vb === 'number') return (va - vb) * dir;
+            return String(va ?? '').localeCompare(String(vb ?? '')) * dir;
+          });
+        }
+        if (limitStr) filtered = filtered.slice(0, Number(limitStr));
+
+        const colExprs = splitSqlArgs(rawCols);
+        const isAggregate = colExprs.some((e) => /^(COUNT|SUM|AVG|MIN|MAX)\s*\(/i.test(e.trim()));
+        if (isAggregate) {
+          const aggRow: SqlRow = {};
+          const outCols: string[] = [];
+          for (const expr of colExprs) {
+            const aggMatch = expr
+              .trim()
+              .match(/^(COUNT|SUM|AVG|MIN|MAX)\s*\(\s*([^)]+)\s*\)(?:\s+AS\s+([A-Za-z_]\w*))?$/i);
+            if (!aggMatch) throw new Error(`Agregação inválida: ${expr}`);
+            const [, fnNameRaw, argRaw, alias] = aggMatch;
+            const fnName = fnNameRaw.toUpperCase();
+            const label = alias || `${fnName}(${argRaw.trim()})`;
+            outCols.push(label);
+            if (fnName === 'COUNT') {
+              aggRow[label] =
+                argRaw.trim() === '*'
+                  ? filtered.length
+                  : filtered.filter((r) => r[argRaw.trim()] !== null).length;
+            } else {
+              const nums = filtered.map((r) => Number(r[argRaw.trim()])).filter((n) => !Number.isNaN(n));
+              if (fnName === 'SUM') aggRow[label] = nums.reduce((a, b) => a + b, 0);
+              else if (fnName === 'AVG')
+                aggRow[label] = nums.length ? Number((nums.reduce((a, b) => a + b, 0) / nums.length).toFixed(2)) : 0;
+              else if (fnName === 'MIN') aggRow[label] = nums.length ? Math.min(...nums) : null;
+              else if (fnName === 'MAX') aggRow[label] = nums.length ? Math.max(...nums) : null;
+            }
+          }
+          outputs.push(formatAsciiTable(outCols, [aggRow]));
+        } else {
+          const outCols =
+            colExprs.length === 1 && colExprs[0] === '*'
+              ? tbl.cols
+              : colExprs.map((c) => c.trim().split(/\s+AS\s+/i).pop()!.trim());
+          outputs.push(formatAsciiTable(outCols, filtered));
+        }
+        continue;
+      }
+
+      if (/^UPDATE\s+/i.test(stmt)) {
+        const m = stmt.match(/^UPDATE\s+([A-Za-z_]\w*)\s+SET\s+([\s\S]+?)(?:\s+WHERE\s+([\s\S]+))?$/i);
+        if (!m) throw new Error(`SQL Syntax Error em UPDATE: ${stmt}`);
+        const [, tName, setClause, whereExpr] = m;
+        const tbl = tables[tName];
+        if (!tbl) throw new Error(`no such table: ${tName}`);
+        const assignments = splitSqlArgs(setClause).map((a) => {
+          const eq = a.indexOf('=');
+          return { col: a.slice(0, eq).trim(), val: parseSqlLiteral(a.slice(eq + 1)) };
+        });
+        let changed = 0;
+        for (const r of tbl.rows) {
+          if (matchSqlWhere(r, whereExpr)) {
+            for (const a of assignments) r[a.col] = a.val;
+            changed++;
+          }
+        }
+        outputs.push(`(${changed} linha(s) atualizada(s))`);
+        continue;
+      }
+
+      if (/^DELETE\s+FROM\s+/i.test(stmt)) {
+        const m = stmt.match(/^DELETE\s+FROM\s+([A-Za-z_]\w*)(?:\s+WHERE\s+([\s\S]+))?$/i);
+        if (!m) throw new Error(`SQL Syntax Error em DELETE: ${stmt}`);
+        const [, tName, whereExpr] = m;
+        const tbl = tables[tName];
+        if (!tbl) throw new Error(`no such table: ${tName}`);
+        const before = tbl.rows.length;
+        tbl.rows = tbl.rows.filter((r) => !matchSqlWhere(r, whereExpr));
+        outputs.push(`(${before - tbl.rows.length} linha(s) removida(s))`);
+        continue;
+      }
+
+      return {
+        output: `Comando SQL requer SQLite 3.46 real: ${stmt}`,
+        isError: true,
+        needsRemote: true,
+      };
+    }
+
+    return {
+      output: outputs.join('\n\n') || '(SQLite local: comandos executados com sucesso)',
+      isError: false,
+    };
+  } catch (err) {
+    return {
+      output: `SQLite Error: ${err instanceof Error ? err.message : String(err)}`,
+      isError: true,
+    };
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Unified Runner for Editor & VS Code (Sync + Universal Async)
 // ---------------------------------------------------------------------------
 
 export function runCodeSource(
   filePath: string,
   source: string,
   runBash: (script: string) => string,
+  stdin = '',
 ): CodeRunResult {
   const t0 = typeof performance !== 'undefined' ? performance.now() : Date.now();
   const lang = detectLanguage(filePath, source);
@@ -1738,13 +2058,13 @@ export function runCodeSource(
     Math.max(1, Math.round((typeof performance !== 'undefined' ? performance.now() : Date.now()) - t0));
 
   if (lang === 'python') {
-    const res = runPython(source);
+    const res = runPython(source, stdin);
     return {
       output: res.output || '(Python executado com sucesso — sem saída no console)',
       isError: res.isError,
       exitCode: res.isError ? 1 : 0,
       durationMs: elapsed(),
-      language: 'Python 3.14',
+      language: 'Python 3.14 (Local)',
     };
   }
 
@@ -1755,7 +2075,18 @@ export function runCodeSource(
       isError: res.isError,
       exitCode: res.isError ? 1 : 0,
       durationMs: elapsed(),
-      language: lang === 'typescript' ? 'TypeScript' : 'JavaScript',
+      language: lang === 'typescript' ? 'TypeScript (Local)' : 'JavaScript (Local)',
+    };
+  }
+
+  if (lang === 'sql') {
+    const res = runSqlLocal(source);
+    return {
+      output: res.output,
+      isError: res.isError,
+      exitCode: res.isError ? 1 : 0,
+      durationMs: elapsed(),
+      language: 'SQLite Local',
     };
   }
 
@@ -1783,10 +2114,125 @@ export function runCodeSource(
   }
 
   return {
-    output: `Formato não executável diretamente (${filePath || 'sem extensão'}).\nSalve o arquivo com extensão .py, .js, .ts, .sh ou .html para executar.`,
+    output: `Formato não executável no modo offline (${filePath || 'sem extensão'}).\nUse o modo "Auto (Local + Linux Real)" para compilar C, C++, Java, Go, Rust, C#, PHP, Ruby, Lua, Swift, etc.`,
     isError: true,
     exitCode: 1,
     durationMs: elapsed(),
     language: 'Texto',
+  };
+}
+
+export async function executeCodeUniversal(options: {
+  filePath: string;
+  source: string;
+  stdin?: string;
+  mode: 'auto' | 'cloud' | 'local';
+  customServerUrl?: string;
+  languageId?: string;
+  runBash: (script: string) => string;
+}): Promise<CodeRunResult> {
+  const { filePath, source, stdin = '', mode, customServerUrl, languageId, runBash } = options;
+  const t0 = typeof performance !== 'undefined' ? performance.now() : Date.now();
+  const elapsed = () =>
+    Math.max(1, Math.round((typeof performance !== 'undefined' ? performance.now() : Date.now()) - t0));
+
+  const localLang = detectLanguage(filePath, source);
+
+  // HTML sempre renderiza localmente no WebKit do iPhone
+  if (localLang === 'html') {
+    return runCodeSource(filePath, source, runBash, stdin);
+  }
+
+  const remoteSpec =
+    (languageId ? findLanguageById(languageId) : null) ?? findLanguageByPath(filePath, source);
+
+  // Bash sempre modifica o VFS local quando no modo auto ou local
+  if (localLang === 'bash' && mode !== 'cloud') {
+    return runCodeSource(filePath, source, runBash, stdin);
+  }
+
+  if (mode === 'local') {
+    return runCodeSource(filePath, source, runBash, stdin);
+  }
+
+  // Modo 'auto': JS local direto; Python & SQL tentam local e promovem para Linux Real se precisar; compiladas vão para Linux Real
+  if (mode === 'auto') {
+    if (localLang === 'javascript' && !stdin.trim()) {
+      return runCodeSource(filePath, source, runBash, stdin);
+    }
+    if (localLang === 'python') {
+      const pyRes = runPython(source, stdin);
+      if (!pyRes.isError) {
+        return {
+          output: pyRes.output || '(Python executado com sucesso — sem saída no console)',
+          isError: false,
+          exitCode: 0,
+          durationMs: elapsed(),
+          language: 'Python 3.14 (Local)',
+        };
+      }
+      // Se erro for módulo ausente ou sintaxe não coberta offline, tenta no CPython Linux real
+      const shouldTryCloud =
+        /ModuleNotFoundError|SyntaxError|IndentationError/i.test(pyRes.output) && remoteSpec;
+      if (!shouldTryCloud) {
+        return {
+          output: pyRes.output,
+          isError: true,
+          exitCode: 1,
+          durationMs: elapsed(),
+          language: 'Python 3.14 (Local)',
+        };
+      }
+    }
+    if (localLang === 'sql') {
+      const sqlRes = runSqlLocal(source);
+      if (!sqlRes.needsRemote) {
+        return {
+          output: sqlRes.output,
+          isError: sqlRes.isError,
+          exitCode: sqlRes.isError ? 1 : 0,
+          durationMs: elapsed(),
+          language: 'SQLite Local',
+        };
+      }
+    }
+  }
+
+  if (!remoteSpec) {
+    return runCodeSource(filePath, source, runBash, stdin);
+  }
+
+  const remoteRes = await runRemoteCompiler({
+    language: remoteSpec,
+    source,
+    stdin,
+    customEndpoint: customServerUrl,
+  });
+
+  if (remoteRes.networkError) {
+    // Fallback offline se possível
+    if (remoteSpec.hasOfflineFallback) {
+      const fallback = runCodeSource(filePath, source, runBash, stdin);
+      return {
+        ...fallback,
+        output: `[Offline — usando motor local]\n${fallback.output}`,
+        durationMs: elapsed(),
+      };
+    }
+    return {
+      output: `Sem conexão com o compilador Linux (${remoteRes.networkError}).\nConecte o iPhone à internet ou configure um servidor próprio em Ajustes -> Compiladores para rodar ${remoteSpec.label}.`,
+      isError: true,
+      exitCode: 1,
+      durationMs: elapsed(),
+      language: remoteSpec.runtimeLabel,
+    };
+  }
+
+  return {
+    output: remoteRes.output,
+    isError: remoteRes.isError,
+    exitCode: remoteRes.exitCode,
+    durationMs: elapsed(),
+    language: remoteRes.engineLabel,
   };
 }

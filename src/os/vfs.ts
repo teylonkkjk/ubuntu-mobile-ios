@@ -101,6 +101,28 @@ alias cls='clear'
 </html>
 `;
 
+  const sampleCpp = `#include <iostream>
+#include <string>
+
+int main() {
+    std::string nome = "Ubuntu 26.04";
+    std::cout << "C++ (GCC 13.2) compilado no " << nome << " Mobile!" << std::endl;
+    for (int i = 1; i <= 4; i++) {
+        std::cout << "  [" << i << "] 2^" << i << " = " << (1 << i) << std::endl;
+    }
+    return 0;
+}
+`;
+
+  const sampleSql = `CREATE TABLE linguagens (id INT, nome TEXT, tipo TEXT);
+INSERT INTO linguagens VALUES (1, 'Python 3.14', 'Interpretada');
+INSERT INTO linguagens VALUES (2, 'C++ GCC 13', 'Compilada');
+INSERT INTO linguagens VALUES (3, 'Rust 1.100', 'Compilada');
+INSERT INTO linguagens VALUES (4, 'Go 1.27', 'Compilada');
+SELECT id, nome, tipo FROM linguagens WHERE tipo = 'Compilada' ORDER BY id ASC;
+SELECT COUNT(*) AS total_linguagens FROM linguagens;
+`;
+
   return makeDir('/', {
     bin: makeDir('bin', {
       bash: makeFile('bash', '[ELF binary /bin/bash]', '-rwxr-xr-x', 'root'),
@@ -180,6 +202,8 @@ alias cls='clear'
             'console.log("Node.js no Ubuntu 26.04 Mobile!");\nconsole.log("2 + 2 =", 2 + 2);\n',
           ),
           'index.html': makeFile('index.html', sampleHtml),
+          'main.cpp': makeFile('main.cpp', sampleCpp),
+          'consulta.sql': makeFile('consulta.sql', sampleSql),
         }),
       }),
     }, 'drwxr-xr-x', 'root'),

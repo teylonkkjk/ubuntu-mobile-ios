@@ -13,7 +13,8 @@ import {
   writeFile,
   type VfsNode,
 } from './vfs';
-import { runJavaScript, runPython } from './codeRunner';
+import { runJavaScript, runPython, runSqlLocal } from './codeRunner';
+import { LANGUAGE_CATALOG } from './remoteCompiler';
 import type { AppId } from './types';
 
 export interface ShellContext {
@@ -29,6 +30,7 @@ export interface ShellContext {
 export type ShellSideEffect =
   | { type: 'clear' }
   | { type: 'openApp'; appId: AppId; filePath?: string }
+  | { type: 'runRemoteCode'; filePath: string; languageId: string; commandLabel: string }
   | { type: 'reboot' }
   | { type: 'lock' };
 
@@ -154,8 +156,18 @@ function runSingleCommand(
         '  Navegação & Arquivos: pwd, ls [-la], cd, mkdir [-p], touch, cat, head, tail, wc, rm [-r], cp, mv, tree, find, grep',
         '  Sistema & ISO Real  : neofetch, uname [-a], lsb_release, whoami, id, hostname, date, uptime, free, df, ps, env, history',
         '  Pacotes (1829 reais): dpkg -l [filtro], apt search <nome>, apt show <nome>, apt install <nome|code>, apt list',
-        '  Execução & Apps     : python3 <arq.py|-c>, node <arq.js|-e>, bash <arq.sh>, code [arq], nautilus [pasta], clear, reboot',
+        '  25+ Linguagens      : python3 [--real], node, ts-node, gcc, g++, javac, java, rustc, go, mcs, php, ruby, lua, swift, zig, perl, sqlite3, bash, langs',
+        '  Apps & Sistema      : code [arq], nano [arq], nautilus [pasta], clear, reboot (volta ao GRUB)',
       );
+      break;
+
+    case 'langs':
+      outLines.push(`Compiladores & Linguagens suportados (${LANGUAGE_CATALOG.length}):`);
+      for (const spec of LANGUAGE_CATALOG) {
+        outLines.push(
+          `  ${spec.label.padEnd(15)} (${spec.extensions.join(', ').padEnd(16)}) -> ${spec.runtimeLabel}${spec.hasOfflineFallback ? ' [+Offline]' : ''}`,
+        );
+      }
       break;
 
     case 'pwd':
@@ -539,7 +551,21 @@ function runSingleCommand(
 
     case 'python3':
     case 'python': {
-      if (rest[0] === '-c' && rest[1]) {
+      if (rest[0] === '--real' && rest[1]) {
+        const abs = normalizePath(rest[1], cwd);
+        const src = readFile(vfs, abs);
+        if (src === null) {
+          outLines.push(`python3: can't open file '${rest[1]}': [Errno 2] No such file or directory`);
+        } else {
+          effects.push({
+            type: 'runRemoteCode',
+            filePath: abs,
+            languageId: 'python',
+            commandLabel: `python3 ${rest[1]}`,
+          });
+          outLines.push(`Executando ${rest[1]} no CPython Linux real...`);
+        }
+      } else if (rest[0] === '-c' && rest[1]) {
         const res = runPython(rest.slice(1).join(' '));
         if (res.output) outLines.push(res.output);
       } else if (rest[0]) {
@@ -551,7 +577,91 @@ function runSingleCommand(
           if (res.output) outLines.push(res.output);
         }
       } else {
-        outLines.push(`Python ${ISO_DATA.pythonVersion} (Ubuntu 26.04 ISO) — use python3 -c "print(2+2)" ou python3 ola.py`);
+        outLines.push(`Python ${ISO_DATA.pythonVersion} (Ubuntu 26.04 ISO) — use python3 ola.py ou python3 --real ola.py`);
+      }
+      break;
+    }
+
+    case 'sqlite3': {
+      const fileArg = rest.find((a) => !a.startsWith('-'));
+      if (!fileArg) {
+        outLines.push('SQLite 3.46 (Ubuntu Mobile) — uso: sqlite3 Projetos/consulta.sql');
+      } else {
+        const abs = normalizePath(fileArg, cwd);
+        const sql = readFile(vfs, abs);
+        if (sql === null) {
+          outLines.push(`sqlite3: arquivo '${fileArg}' não encontrado`);
+        } else {
+          const res = runSqlLocal(sql);
+          if (res.needsRemote) {
+            effects.push({
+              type: 'runRemoteCode',
+              filePath: abs,
+              languageId: 'sql',
+              commandLabel: `sqlite3 ${fileArg}`,
+            });
+            outLines.push(`Executando ${fileArg} no SQLite 3.46 real...`);
+          } else if (res.output) {
+            outLines.push(res.output);
+          }
+        }
+      }
+      break;
+    }
+
+    case 'gcc':
+    case 'clang':
+    case 'g++':
+    case 'javac':
+    case 'java':
+    case 'rustc':
+    case 'go':
+    case 'php':
+    case 'ruby':
+    case 'lua':
+    case 'swift':
+    case 'zig':
+    case 'perl':
+    case 'mcs':
+    case 'dotnet':
+    case 'ts-node': {
+      const cliLangMap: Record<string, string> = {
+        gcc: 'c',
+        clang: 'c',
+        'g++': 'cpp',
+        javac: 'java',
+        java: 'java',
+        rustc: 'rust',
+        go: 'go',
+        php: 'php',
+        ruby: 'ruby',
+        lua: 'lua',
+        swift: 'swift',
+        zig: 'zig',
+        perl: 'perl',
+        mcs: 'csharp',
+        dotnet: 'csharp',
+        'ts-node': 'typescript',
+      };
+      const fileArg = rest.find(
+        (a) => !a.startsWith('-') && a !== 'run' && a !== 'build' && a !== 'exec',
+      );
+      if (!fileArg) {
+        outLines.push(`Uso: ${cmd} <arquivo> (ex: ${cmd === 'g++' ? 'g++ Projetos/main.cpp' : `${cmd} Projetos/arquivo`})`);
+      } else {
+        const abs = normalizePath(fileArg, cwd);
+        const src = readFile(vfs, abs);
+        if (src === null) {
+          outLines.push(`${cmd}: error: '${fileArg}': Arquivo ou diretório inexistente`);
+        } else {
+          effects.push({
+            type: 'runRemoteCode',
+            filePath: abs,
+            languageId: cliLangMap[cmd],
+            commandLabel: `${cmd} ${fileArg}`,
+          });
+          outLines.push(`Compilando/executando ${fileArg} (${cmd})...`);
+        }
       }
       break;
     }
@@ -739,7 +849,9 @@ export function getAutocompleteSuggestions(
     const builtins = [
       'ls', 'cd', 'pwd', 'cat', 'mkdir', 'touch', 'rm', 'cp', 'mv', 'tree',
       'find', 'grep', 'echo', 'uname', 'lsb_release', 'neofetch', 'dpkg',
-      'apt', 'python3', 'node', 'bash', 'code', 'nautilus', 'clear', 'help', 'reboot',
+      'apt', 'python3', 'node', 'ts-node', 'gcc', 'g++', 'rustc', 'go',
+      'javac', 'java', 'php', 'ruby', 'lua', 'swift', 'zig', 'perl',
+      'sqlite3', 'bash', 'langs', 'code', 'nautilus', 'clear', 'help', 'reboot',
     ];
     return builtins.filter((b) => b.startsWith(last));
   }

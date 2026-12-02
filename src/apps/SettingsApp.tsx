@@ -1,11 +1,11 @@
-import { Info, Lock, Moon, Palette, RotateCcw, Sun } from 'lucide-react';
+import { Cpu, Info, Lock, Moon, Palette, RotateCcw, Sun } from 'lucide-react';
 import { useState } from 'react';
 import { UbuntuEmblem } from '../components/UbuntuEmblem';
 import { useUbuntu, YARU_ACCENTS } from '../os/useUbuntuStore';
 import { ISO_DATA } from '../os/vfs';
 
 export function SettingsApp() {
-  const { settings, updateSettings, resetFileSystem } = useUbuntu();
+  const { settings, updateSettings, resetFileSystem, rebootSystem } = useUbuntu();
   const [pinInput, setPinInput] = useState('');
   const [notice, setNotice] = useState('');
 
@@ -159,6 +159,65 @@ export function SettingsApp() {
             }}
           >
             Salvar
+          </button>
+        </div>
+      </div>
+
+      {/* Compiladores & Boot GRUB */}
+      <div className="yaru-card" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+        <strong style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 14 }}>
+          <Cpu size={16} color="var(--yaru-accent)" /> Compiladores (25+ Linguagens) & GRUB
+        </strong>
+        <div style={{ fontSize: 12, color: 'var(--yaru-text-dim)' }}>
+          Modo de execução de código:
+        </div>
+        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+          {[
+            { id: 'auto' as const, label: 'Auto (Local + Linux Real)' },
+            { id: 'cloud' as const, label: 'Linux Real (25 Linguagens)' },
+            { id: 'local' as const, label: 'Somente Offline' },
+          ].map((opt) => (
+            <button
+              key={opt.id}
+              type="button"
+              className={`yaru-btn ${settings.compilerMode === opt.id ? 'primary' : ''}`}
+              style={{ flex: 1, fontSize: 11.5 }}
+              onClick={() => updateSettings({ compilerMode: opt.id })}
+            >
+              {opt.label}
+            </button>
+          ))}
+        </div>
+
+        <div style={{ fontSize: 11.5, color: 'var(--yaru-text-dim)', marginTop: 2 }}>
+          Servidor Linux próprio opcional (Piston / PC local):
+        </div>
+        <input
+          className="yaru-input mono"
+          value={settings.customCompilerUrl}
+          onChange={(e) => updateSettings({ customCompilerUrl: e.target.value })}
+          placeholder="Opcional: http://192.168.1.10:2000/api/v2/execute"
+          autoCapitalize="off"
+          autoCorrect="off"
+          style={{ fontSize: 16 }}
+        />
+
+        <div style={{ display: 'flex', gap: 8, marginTop: 4 }}>
+          <button
+            type="button"
+            className={`yaru-btn ${settings.showGrubMenu ? 'primary' : ''}`}
+            style={{ flex: 1, fontSize: 12 }}
+            onClick={() => updateSettings({ showGrubMenu: !settings.showGrubMenu })}
+          >
+            Menu GRUB ao iniciar: {settings.showGrubMenu ? 'Ativo' : 'Desativado'}
+          </button>
+          <button
+            type="button"
+            className="yaru-btn"
+            style={{ fontSize: 12 }}
+            onClick={rebootSystem}
+          >
+            Abrir Menu GRUB Agora
           </button>
         </div>
       </div>

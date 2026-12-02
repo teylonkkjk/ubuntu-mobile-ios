@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { runCodeSource, runJavaScript, runPython } from '../codeRunner';
+import { executeCodeUniversal, runCodeSource, runJavaScript, runPython, runSqlLocal } from '../codeRunner';
+import { findLanguageByPath, LANGUAGE_CATALOG } from '../remoteCompiler';
 import { executeShellLine, getAutocompleteSuggestions } from '../shellEngine';
 import {
   createInitialVfs,
@@ -216,5 +217,142 @@ while c < 2:
     expect(htmlRes.isError).toBe(false);
     expect(htmlRes.isHtmlPreview).toBe(true);
     expect(htmlRes.htmlContent).toBe('<h1>Hi</h1>');
+  });
+
+  it('supports Python classes and interactive stdin input()', () => {
+    const src = `
+class Contador:
+    def __init__(self, inicial):
+        self.valor = int(inicial)
+
+    def somar(self, delta):
+        self.valor += delta
+        return self.valor
+
+entrada = input()
+c = Contador(entrada)
+print("Total:", c.somar(8))
+`;
+    const res = runPython(src, '34\n');
+    expect(res.isError).toBe(false);
+    expect(res.output).toContain('Total: 42');
+  });
+
+  it('executes local SQLite queries and formats ASCII tables', () => {
+    const sql = `
+CREATE TABLE devs (id INT, nome TEXT, pontos INT);
+INSERT INTO devs VALUES (1, 'Ana', 90);
+INSERT INTO devs VALUES (2, 'Bruno', 75);
+INSERT INTO devs VALUES (3, 'Carla', 95);
+SELECT id, nome, pontos FROM devs WHERE pontos >= 90 ORDER BY pontos DESC;
+SELECT COUNT(*) AS qtd FROM devs;
+`;
+    const res = runSqlLocal(sql);
+    expect(res.isError).toBe(false);
+    expect(res.output).toContain('Carla');
+    expect(res.output).toContain('Ana');
+    expect(res.output).not.toContain('Bruno');
+    expect(res.output).toContain('| qtd |');
+    expect(res.output).toContain('| 3   |');
+  });
+
+  it('maps 25 languages and emits runRemoteCode CLI effects for gcc/g++/rustc/go', () => {
+    expect(LANGUAGE_CATALOG.length).toBeGreaterThanOrEqual(25);
+    const exts = [
+      '.c', '.cpp', '.java', '.cs', '.go', '.rs', '.php', '.rb',
+      '.lua', '.sql', '.swift', '.zig', '.ts', '.py', '.js', '.sh',
+    ];
+    for (const ext of exts) {
+      expect(findLanguageByPath(`/home/ubuntu/test${ext}`)).not.toBeNull();
+    }
+
+    let vfs = createInitialVfs();
+    vfs = writeFile(vfs, '/home/ubuntu/app.go', 'package main\nfunc main(){}\n');
+    vfs = writeFile(vfs, '/home/ubuntu/main.rs', 'fn main(){}\n');
+    vfs = writeFile(vfs, '/home/ubuntu/hello.c', 'int main(){return 0;}\n');
+
+    const ctx = {
+      vfs,
+      cwd: '/home/ubuntu',
+      userName: 'ubuntu',
+      hostname: 'ubuntu-iphone',
+      history: [],
+      installedExtra: [],
+      uptimeSec: 120,
+    };
+
+    const gpp = executeShellLine('g++ Projetos/main.cpp', ctx);
+    expect(gpp.effects).toContainEqual({
+      type: 'runRemoteCode',
+      filePath: '/home/ubuntu/Projetos/main.cpp',
+      languageId: 'cpp',
+      commandLabel: 'g++ Projetos/main.cpp',
+    });
+
+    const gcc = executeShellLine('gcc hello.c', ctx);
+    expect(gcc.effects).toContainEqual({
+      type: 'runRemoteCode',
+      filePath: '/home/ubuntu/hello.c',
+      languageId: 'c',
+      commandLabel: 'gcc hello.c',
+    });
+
+    const golang = executeShellLine('go run app.go', ctx);
+    expect(golang.effects).toContainEqual({
+      type: 'runRemoteCode',
+      filePath: '/home/ubuntu/app.go',
+      languageId: 'go',
+      commandLabel: 'go app.go',
+    });
+
+    const rust = executeShellLine('rustc main.rs', ctx);
+    expect(rust.effects).toContainEqual({
+      type: 'runRemoteCode',
+      filePath: '/home/ubuntu/main.rs',
+      languageId: 'rust',
+      commandLabel: 'rustc main.rs',
+    });
+
+    const langs = executeShellLine('langs', ctx);
+    expect(langs.output).toContain('Rust 1.100');
+    expect(langs.output).toContain('GCC 13.2 (C++)');
+  });
+
+  it('executes executeCodeUniversal in local mode for Python, JS, SQL, HTML, and Bash', async () => {
+    const py = await executeCodeUniversal({
+      filePath: '/home/ubuntu/test.py',
+      source: 'x = input()\nprint("Echo:", x)',
+      stdin: 'iPhone14',
+      mode: 'local',
+      runBash: () => '',
+    });
+    expect(py.isError).toBe(false);
+    expect(py.output).toContain('Echo: iPhone14');
+
+    const js = await executeCodeUniversal({
+      filePath: '/home/ubuntu/test.js',
+      source: 'console.log(6 * 7);',
+      mode: 'local',
+      runBash: () => '',
+    });
+    expect(js.output).toContain('42');
+
+    const sql = await executeCodeUniversal({
+      filePath: '/home/ubuntu/test.sql',
+      source: 'CREATE TABLE t (n INT); INSERT INTO t VALUES (99); SELECT n FROM t;',
+      mode: 'local',
+      runBash: () => '',
+    });
+    expect(sql.isError).toBe(false);
+    expect(sql.output).toContain('99');
+
+    const bash = await executeCodeUniversal({
+      filePath: '/home/ubuntu/test.sh',
+      source: 'echo OK_BASH',
+      mode: 'local',
+      runBash: (s) => s,
+    });
+    expect(bash.isError).toBe(false);
+    expect(bash.output).toContain('OK_BASH');
   });
 });

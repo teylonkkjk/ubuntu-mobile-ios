@@ -15,7 +15,8 @@ import {
   X,
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { type CodeRunResult, detectLanguage, runCodeSource } from '../os/codeRunner';
+import { type CodeRunResult, detectLanguage, executeCodeUniversal } from '../os/codeRunner';
+import { findLanguageByPath, LANGUAGE_CATALOG, type LanguageSpec } from '../os/remoteCompiler';
 import { executeShellLine } from '../os/shellEngine';
 import { useUbuntu } from '../os/useUbuntuStore';
 import {
@@ -117,29 +118,17 @@ function starterContent(name: string): string {
 }
 
 function extColor(path: string): string {
-  const lower = path.toLowerCase();
-  if (lower.endsWith('.py')) return '#3B82F6';
-  if (lower.endsWith('.js') || lower.endsWith('.ts')) return '#FACC15';
-  if (lower.endsWith('.html')) return '#F97316';
-  if (lower.endsWith('.sh')) return '#4ADE80';
+  const spec = findLanguageByPath(path);
+  if (spec) return spec.color;
+  if (path.toLowerCase().endsWith('.html')) return '#F97316';
   return '#9CA3AF';
 }
 
-function langLabel(lang: string): string {
-  switch (lang) {
-    case 'python':
-      return 'Python';
-    case 'javascript':
-      return 'JavaScript';
-    case 'typescript':
-      return 'TypeScript';
-    case 'html':
-      return 'HTML';
-    case 'bash':
-      return 'Shell Script';
-    default:
-      return 'Plain Text';
-  }
+function langLabel(lang: string, path: string): string {
+  const spec = findLanguageByPath(path);
+  if (spec) return spec.runtimeLabel;
+  if (lang === 'html') return 'HTML5';
+  return 'Plain Text';
 }
 
 export function VSCodeApp({ initialPath }: { initialPath?: string }) {
@@ -173,7 +162,10 @@ export function VSCodeApp({ initialPath }: { initialPath?: string }) {
   const [extensions, setExtensions] = useState<VsExtension[]>(loadExtensions);
 
   const [panelOpen, setPanelOpen] = useState(false);
-  const [panelTab, setPanelTab] = useState<'output' | 'terminal'>('output');
+  const [panelTab, setPanelTab] = useState<'output' | 'terminal' | 'stdin'>('output');
+  const [stdinText, setStdinText] = useState('');
+  const [isRunning, setIsRunning] = useState(false);
+  const [showLangPicker, setShowLangPicker] = useState(false);
   const [runResult, setRunResult] = useState<CodeRunResult | null>(null);
   const [savedNotice, setSavedNotice] = useState(false);
 
@@ -276,32 +268,52 @@ export function VSCodeApp({ initialPath }: { initialPath?: string }) {
     }
   };
 
-  const handleRunActive = () => {
+  const handleCreateTemplate = (spec: LanguageSpec) => {
+    const target = `/home/ubuntu/Projetos/${spec.defaultFilename}`;
+    setVfs((prev) => ensureDirAndWrite(prev, target, spec.templateCode));
+    setOpenTabs((tabs) => (tabs.includes(target) ? tabs : [...tabs, target]));
+    setBuffers((prev) => ({ ...prev, [target]: spec.templateCode }));
+    setDirtyTabs((prev) => ({ ...prev, [target]: false }));
+    setActiveTab(target);
+    setShowLangPicker(false);
+    setSidebarView(null);
+  };
+
+  const handleRunActive = async () => {
+    if (isRunning) return;
+    setIsRunning(true);
     try {
       let workingVfs = ensureDirAndWrite(vfs, activeTab, currentCode);
       let workingCwd = cwd;
       let workingExtra = installedExtra;
 
-      const res = runCodeSource(activeTab, currentCode, (bashScript) => {
-        const outLines: string[] = [];
-        for (const raw of bashScript.split(/\r?\n/)) {
-          const t = raw.trim();
-          if (!t || t.startsWith('#')) continue;
-          const stepRes = executeShellLine(t, {
-            vfs: workingVfs,
-            cwd: workingCwd,
-            userName: settings.userName,
-            hostname: settings.hostname,
-            history: [],
-            installedExtra: workingExtra,
-            uptimeSec,
-          });
-          workingVfs = stepRes.vfs;
-          workingCwd = stepRes.cwd;
-          workingExtra = stepRes.installedExtra;
-          if (stepRes.output) outLines.push(stepRes.output);
-        }
-        return outLines.join('\n');
+      const res = await executeCodeUniversal({
+        filePath: activeTab,
+        source: currentCode,
+        stdin: stdinText,
+        mode: settings.compilerMode,
+        customServerUrl: settings.customCompilerUrl,
+        runBash: (bashScript) => {
+          const outLines: string[] = [];
+          for (const raw of bashScript.split(/\r?\n/)) {
+            const t = raw.trim();
+            if (!t || t.startsWith('#')) continue;
+            const stepRes = executeShellLine(t, {
+              vfs: workingVfs,
+              cwd: workingCwd,
+              userName: settings.userName,
+              hostname: settings.hostname,
+              history: [],
+              installedExtra: workingExtra,
+              uptimeSec,
+            });
+            workingVfs = stepRes.vfs;
+            workingCwd = stepRes.cwd;
+            workingExtra = stepRes.installedExtra;
+            if (stepRes.output) outLines.push(stepRes.output);
+          }
+          return outLines.join('\n');
+        },
       });
 
       setVfs(workingVfs);
@@ -321,6 +333,8 @@ export function VSCodeApp({ initialPath }: { initialPath?: string }) {
       });
       setPanelOpen(true);
       setPanelTab('output');
+    } finally {
+      setIsRunning(false);
     }
   };
 
@@ -397,6 +411,26 @@ export function VSCodeApp({ initialPath }: { initialPath?: string }) {
         `$ ${cmd}`,
         ...(res.output ? [res.output] : []),
       ]);
+      for (const eff of res.effects) {
+        if (eff.type === 'runRemoteCode') {
+          const src = readFile(res.vfs, eff.filePath) ?? '';
+          void executeCodeUniversal({
+            filePath: eff.filePath,
+            source: src,
+            stdin: stdinText,
+            mode: eff.languageId === 'python' || eff.languageId === 'sql' ? 'cloud' : settings.compilerMode,
+            customServerUrl: settings.customCompilerUrl,
+            languageId: eff.languageId,
+            runBash: () => '',
+          }).then((codeRes) => {
+            setTermLines((prev) => [
+              ...prev,
+              `[${codeRes.language} • exit ${codeRes.exitCode} • ${codeRes.durationMs}ms]`,
+              codeRes.output,
+            ]);
+          });
+        }
+      }
     }
     setTermInput('');
   };
@@ -613,6 +647,25 @@ export function VSCodeApp({ initialPath }: { initialPath?: string }) {
         <div style={{ display: 'flex', gap: 4, padding: '0 6px', flexShrink: 0 }}>
           <button
             type="button"
+            onClick={() => setShowLangPicker((v) => !v)}
+            style={{
+              background: showLangPicker ? '#007ACC' : '#323233',
+              color: '#FFFFFF',
+              border: '1px solid #444',
+              borderRadius: 6,
+              padding: '5px 7px',
+              fontSize: 12,
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 3,
+              cursor: 'pointer',
+            }}
+            title="Criar arquivo em qualquer linguagem"
+          >
+            <FilePlus2 size={13} />
+          </button>
+          <button
+            type="button"
             onClick={handleSaveActive}
             style={{
               background: '#323233',
@@ -634,6 +687,7 @@ export function VSCodeApp({ initialPath }: { initialPath?: string }) {
           <button
             type="button"
             onClick={handleRunActive}
+            disabled={isRunning}
             style={{
               background: '#16A34A',
               color: '#FFFFFF',
@@ -649,10 +703,59 @@ export function VSCodeApp({ initialPath }: { initialPath?: string }) {
             }}
             title="Executar código"
           >
-            <Play size={13} /> Run
+            <Play size={13} /> {isRunning ? '...' : 'Run'}
           </button>
         </div>
       </div>
+
+      {showLangPicker && (
+        <div
+          style={{
+            padding: 8,
+            background: '#252526',
+            borderBottom: '1px solid #3C3C3C',
+            maxHeight: 170,
+            overflowY: 'auto',
+          }}
+        >
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
+            <span style={{ fontSize: 11.5, fontWeight: 700, color: '#E5E7EB' }}>
+              NOVO ARQUIVO (25+ LINGUAGENS PRONTAS):
+            </span>
+            <button
+              type="button"
+              onClick={() => setShowLangPicker(false)}
+              style={{ background: 'transparent', border: 'none', color: '#9CA3AF', cursor: 'pointer' }}
+            >
+              <X size={13} />
+            </button>
+          </div>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5 }}>
+            {LANGUAGE_CATALOG.map((spec) => (
+              <button
+                key={spec.id}
+                type="button"
+                onClick={() => handleCreateTemplate(spec)}
+                style={{
+                  background: '#323233',
+                  color: '#E5E7EB',
+                  border: '1px solid #444',
+                  borderRadius: 5,
+                  padding: '4px 8px',
+                  fontSize: 11.5,
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 5,
+                  cursor: 'pointer',
+                }}
+              >
+                <span style={{ width: 7, height: 7, borderRadius: '50%', background: spec.color }} />
+                {spec.label}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* Corpo: Activity Bar + Sidebar + Editor */}
       <div style={{ flex: 1, display: 'flex', minHeight: 0, position: 'relative' }}>
@@ -1085,6 +1188,22 @@ export function VSCodeApp({ initialPath }: { initialPath?: string }) {
               >
                 TERMINAL
               </button>
+              <button
+                type="button"
+                onClick={() => setPanelTab('stdin')}
+                style={{
+                  background: 'transparent',
+                  border: 'none',
+                  borderBottom: panelTab === 'stdin' ? `2px solid ${statusBarBg}` : '2px solid transparent',
+                  color: panelTab === 'stdin' ? '#FFFFFF' : '#9CA3AF',
+                  fontSize: 11.5,
+                  fontWeight: 700,
+                  padding: '3px 2px',
+                  cursor: 'pointer',
+                }}
+              >
+                ENTRADA (STDIN)
+              </button>
             </div>
             <button
               type="button"
@@ -1122,6 +1241,28 @@ export function VSCodeApp({ initialPath }: { initialPath?: string }) {
                   : 'Clique em "▶ Run" acima para executar o arquivo atual.'}
               </div>
             )
+          ) : panelTab === 'stdin' ? (
+            <div style={{ flex: 1, display: 'flex', flexDirection: 'column', padding: 8, gap: 6 }}>
+              <span style={{ fontSize: 11, color: '#9CA3AF' }}>
+                Digite aqui a entrada padrão (stdin) enviada para scanf / cin / input() / Scanner:
+              </span>
+              <textarea
+                className="mono"
+                value={stdinText}
+                onChange={(e) => setStdinText(e.target.value)}
+                placeholder="Ex: Ubuntu 26.04"
+                style={{
+                  flex: 1,
+                  background: '#1E1E1E',
+                  color: '#D4D4D4',
+                  border: '1px solid #3C3C3C',
+                  borderRadius: 4,
+                  padding: 8,
+                  fontSize: 16,
+                  resize: 'none',
+                }}
+              />
+            </div>
           ) : (
             <div style={{ flex: 1, display: 'flex', flexDirection: 'column', minHeight: 0, padding: 8 }}>
               <div
@@ -1178,7 +1319,7 @@ export function VSCodeApp({ initialPath }: { initialPath?: string }) {
       >
         <span>main • Ubuntu 26.04</span>
         <span>
-          Ln {cursorInfo.line}, Col {cursorInfo.col} • UTF-8 • {langLabel(currentLang)}
+          Ln {cursorInfo.line}, Col {cursorInfo.col} • UTF-8 • {langLabel(currentLang, activeTab)}
         </span>
       </footer>
     </div>

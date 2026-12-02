@@ -56,4 +56,7 @@ export interface UbuntuSettings {
   wallpaperId: string;
   brightness: number;
   lockPin: string | null;
+  compilerMode: 'auto' | 'cloud' | 'local';
+  customCompilerUrl: string;
+  showGrubMenu: boolean;
 }

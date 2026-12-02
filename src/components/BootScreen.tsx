@@ -14,7 +14,7 @@ const BOOT_MESSAGES = [
 ];
 
 export function BootScreen() {
-  const { setStage, settings } = useUbuntu();
+  const { setStage, settings, bootTarget, setBootTarget, openApp } = useUbuntu();
   const [showLogs, setShowLogs] = useState(false);
   const [lineCount, setLineCount] = useState(1);
 
@@ -24,12 +24,16 @@ export function BootScreen() {
     }, 260);
     const doneTimer = window.setTimeout(() => {
       setStage(settings.lockPin ? 'locked' : 'desktop');
+      if (!settings.lockPin && bootTarget === 'terminal') {
+        openApp('terminal');
+        setBootTarget('desktop');
+      }
     }, 2100);
     return () => {
       window.clearInterval(stepTimer);
       window.clearTimeout(doneTimer);
     };
-  }, [setStage, settings.lockPin]);
+  }, [bootTarget, openApp, setBootTarget, setStage, settings.lockPin]);
 
   return (
     <div className="boot-screen" onClick={() => setShowLogs((v) => !v)}>

@@ -4,7 +4,7 @@ import { ISO_DATA } from '../os/vfs';
 import { useUbuntu } from '../os/useUbuntuStore';
 
 export function LockScreen() {
-  const { settings, setStage } = useUbuntu();
+  const { settings, setStage, bootTarget, setBootTarget, openApp } = useUbuntu();
   const [pin, setPin] = useState('');
   const [error, setError] = useState(false);
 
@@ -28,6 +28,10 @@ export function LockScreen() {
     if (!settings.lockPin || pin === settings.lockPin) {
       setError(false);
       setStage('desktop');
+      if (bootTarget === 'terminal') {
+        openApp('terminal');
+        setBootTarget('desktop');
+      }
     } else {
       setError(true);
       setPin('');
@@ -101,6 +105,7 @@ export function LockScreen() {
               color: '#fff',
               textAlign: 'center',
               outline: 'none',
+              fontSize: 16,
             }}
             autoFocus
           />

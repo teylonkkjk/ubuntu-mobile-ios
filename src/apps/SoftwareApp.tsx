@@ -1,7 +1,22 @@
-import { Check, Code2, Download, ExternalLink, Package, Plus, Search, Trash2 } from 'lucide-react';
+import { Check, Code2, Cpu, Download, ExternalLink, Package, Plus, Search, Trash2 } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { useUbuntu } from '../os/useUbuntuStore';
 import { ISO_DATA } from '../os/vfs';
+
+const TOOLCHAIN_PACKAGES = [
+  { pkg: 'build-essential', label: 'C / C++ (GCC 13.2)' },
+  { pkg: 'python3-full', label: 'Python 3.14' },
+  { pkg: 'nodejs', label: 'Node.js 20 + TS' },
+  { pkg: 'openjdk-22-jdk', label: 'Java OpenJDK 22' },
+  { pkg: 'golang', label: 'Go 1.27' },
+  { pkg: 'rustc', label: 'Rust 1.100' },
+  { pkg: 'mono-complete', label: 'C# (.NET/Mono)' },
+  { pkg: 'php', label: 'PHP 8.3' },
+  { pkg: 'ruby', label: 'Ruby 4.0' },
+  { pkg: 'sqlite3', label: 'SQLite 3.46' },
+  { pkg: 'lua5.4', label: 'Lua 5.4' },
+  { pkg: 'swift', label: 'Swift 6.0' },
+];
 
 export function SoftwareApp() {
   const {
@@ -173,6 +188,36 @@ export function SoftwareApp() {
       </form>
 
       <div style={{ flex: 1, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 6 }}>
+        {/* Compiladores & Linguagens (APT) */}
+        <div className="yaru-card" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, fontWeight: 700 }}>
+            <Cpu size={15} color="var(--yaru-accent)" /> Compiladores & Linguagens (APT)
+          </div>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+            {TOOLCHAIN_PACKAGES.map((tc) => {
+              const active =
+                installedExtra.includes(tc.pkg) ||
+                ISO_DATA.packages.some((p) => p.name === tc.pkg);
+              return (
+                <button
+                  key={tc.pkg}
+                  type="button"
+                  className={`yaru-btn ${active ? 'primary' : ''}`}
+                  style={{ padding: '4px 8px', fontSize: 11.5 }}
+                  onClick={() => {
+                    if (!installedExtra.includes(tc.pkg)) {
+                      setInstalledExtra((prev) => [tc.pkg, ...prev]);
+                    }
+                  }}
+                >
+                  {active ? <Check size={12} /> : <Download size={12} />}
+                  {tc.label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
         {otherExtras.map((pkgName) => (
           <div
             key={`extra_${pkgName}`}
