@@ -13,6 +13,7 @@ import {
   writeFile,
   type VfsNode,
 } from './vfs';
+import { runJavaScript, runPython } from './codeRunner';
 import type { AppId } from './types';
 
 export interface ShellContext {
@@ -108,105 +109,6 @@ function splitTopLevel(line: string, sep: string): string[] {
   return parts.filter(Boolean);
 }
 
-function runMiniPython(source: string): string {
-  const lines = source.split(/\r?\n/);
-  const vars: Record<string, number | string> = {};
-  const out: string[] = [];
-
-  const evalExpr = (expr: string): number | string => {
-    const trimmed = expr.trim();
-    if (
-      (trimmed.startsWith('"') && trimmed.endsWith('"')) ||
-      (trimmed.startsWith("'") && trimmed.endsWith("'"))
-    ) {
-      return trimmed.slice(1, -1);
-    }
-    if (trimmed in vars) return vars[trimmed];
-
-    // Substitui round(...) e math.sqrt(...) simples
-    let jsExpr = trimmed
-      .replace(/\bmath\.sqrt\(/g, 'Math.sqrt(')
-      .replace(/\bround\(([^,]+),\s*(\d+)\)/g, (_, v, d) => `Number((${v}).toFixed(${d}))`)
-      .replace(/\bmath\.pi\b/g, String(Math.PI));
-
-    for (const [k, v] of Object.entries(vars)) {
-      jsExpr = jsExpr.replace(
-        new RegExp(`\\b${k}\\b`, 'g'),
-        typeof v === 'string' ? JSON.stringify(v) : String(v),
-      );
-    }
-
-    if (/^[0-9+\-*/().,\sMathsqrtNumberFixed"]+$/.test(jsExpr) || /^[0-9+\-*/().\s]+$/.test(jsExpr)) {
-      try {
-        const val = Function(`"use strict"; return (${jsExpr});`)();
-        return typeof val === 'number' || typeof val === 'string' ? val : String(val);
-      } catch {
-        return trimmed;
-      }
-    }
-    return trimmed;
-  };
-
-  let steps = 0;
-  const execLine = (raw: string) => {
-    if (++steps > 200) return;
-    const line = raw.trim();
-    if (!line || line.startsWith('#') || line.startsWith('import ')) return;
-
-    const assign = line.match(/^([a-zA-Z_][a-zA-Z0-9_]*)\s*=\s*(.+)$/);
-    if (assign && !line.startsWith('print(')) {
-      vars[assign[1]] = evalExpr(assign[2]);
-      return;
-    }
-
-    const printMatch = line.match(/^print\((.*)\)$/);
-    if (printMatch) {
-      const args = splitTopLevel(printMatch[1], ',');
-      out.push(args.map((a) => String(evalExpr(a))).join(' '));
-    }
-  };
-
-  for (let i = 0; i < lines.length; i++) {
-    if (++steps > 200) break;
-    const line = lines[i].trim();
-    const forMatch = line.match(/^for\s+([a-zA-Z_]\w*)\s+in\s+\[([^\]]+)\]:$/);
-    if (forMatch) {
-      const loopVar = forMatch[1];
-      const items = forMatch[2].split(',').map((x) => evalExpr(x.trim()));
-      const body: string[] = [];
-      let j = i + 1;
-      while (j < lines.length && /^\s+/.test(lines[j])) {
-        body.push(lines[j]);
-        j++;
-      }
-      for (const item of items.slice(0, 50)) {
-        vars[loopVar] = item;
-        for (const b of body) execLine(b);
-      }
-      i = j - 1;
-      continue;
-    }
-    execLine(line);
-  }
-  return out.join('\n');
-}
-
-function runMiniJs(source: string): string {
-  const logs: string[] = [];
-  const fakeConsole = {
-    log: (...args: unknown[]) => logs.push(args.map((a) => String(a)).join(' ')),
-    error: (...args: unknown[]) => logs.push(args.map((a) => String(a)).join(' ')),
-  };
-  try {
-    const fn = new Function('console', 'Math', `"use strict";\n${source}`);
-    const ret = fn(fakeConsole, Math);
-    if (logs.length === 0 && ret !== undefined) logs.push(String(ret));
-  } catch (err) {
-    logs.push(`Error: ${err instanceof Error ? err.message : String(err)}`);
-  }
-  return logs.join('\n');
-}
-
 function runSingleCommand(
   rawCmd: string,
   stdin: string,
@@ -251,8 +153,8 @@ function runSingleCommand(
         'Ubuntu 26.04.1 LTS ("Resolute Raccoon") Mobile — Comandos disponíveis:',
         '  Navegação & Arquivos: pwd, ls [-la], cd, mkdir [-p], touch, cat, head, tail, wc, rm [-r], cp, mv, tree, find, grep',
         '  Sistema & ISO Real  : neofetch, uname [-a], lsb_release, whoami, id, hostname, date, uptime, free, df, ps, env, history',
-        '  Pacotes (1829 reais): dpkg -l [filtro], apt search <nome>, apt show <nome>, apt install <nome>, apt list',
-        '  Execução & Apps     : python3 <arq.py|-c>, node <arq.js|-e>, bash <arq.sh>, code <arq>, nautilus [pasta], clear, reboot',
+        '  Pacotes (1829 reais): dpkg -l [filtro], apt search <nome>, apt show <nome>, apt install <nome|code>, apt list',
+        '  Execução & Apps     : python3 <arq.py|-c>, node <arq.js|-e>, bash <arq.sh>, code [arq], nautilus [pasta], clear, reboot',
       );
       break;
 
@@ -595,27 +497,39 @@ function runSingleCommand(
           );
         }
       } else if (sub === 'install') {
-        if (!target) {
+        const canonical = ['vscode', 'visual-studio-code'].includes(target.toLowerCase()) ? 'code' : target;
+        if (!canonical) {
           outLines.push('Uso: apt install <pacote>');
         } else {
-          const alreadyIso = ISO_DATA.packages.some((p) => p.name === target);
-          if (alreadyIso || installedExtra.includes(target)) {
-            outLines.push(`${target} já está na versão mais nova.`);
+          const alreadyIso = ISO_DATA.packages.some((p) => p.name === canonical);
+          if (alreadyIso || installedExtra.includes(canonical)) {
+            outLines.push(`${canonical} já está na versão mais nova.`);
           } else {
-            installedExtra = [...installedExtra, target];
+            installedExtra = [...installedExtra, canonical];
             outLines.push(
               `Lendo listas de pacotes... Pronto`,
-              `Desempacotando ${target} (26.04-mobile1)...`,
-              `Configurando ${target}... Pronto!`,
+              `Desempacotando ${canonical} (26.04-mobile1)...`,
+              `Configurando ${canonical}... Pronto!`,
             );
+            if (canonical === 'code') {
+              outLines.push(
+                `Visual Studio Code instalado! Abra pelo ícone na Área de Trabalho, Dock ou digitando 'code' no Terminal.`,
+              );
+            }
           }
         }
       } else if (sub === 'remove') {
+        const clean = target.toLowerCase();
         if (!target) {
           outLines.push('Uso: apt remove <pacote>');
         } else {
-          installedExtra = installedExtra.filter((p) => p !== target);
-          outLines.push(`Removido ${target} do ambiente local.`);
+          if (['code', 'vscode', 'visual-studio-code'].includes(clean)) {
+            installedExtra = installedExtra.filter((p) => p !== 'code' && p !== 'vscode');
+            outLines.push(`Removido Visual Studio Code (code) do ambiente local.`);
+          } else {
+            installedExtra = installedExtra.filter((p) => p !== target);
+            outLines.push(`Removido ${target} do ambiente local.`);
+          }
         }
       } else {
         outLines.push('Comandos apt: update | search <nome> | show <nome> | install <nome> | remove <nome>');
@@ -626,15 +540,15 @@ function runSingleCommand(
     case 'python3':
     case 'python': {
       if (rest[0] === '-c' && rest[1]) {
-        const res = runMiniPython(rest.slice(1).join(' '));
-        if (res) outLines.push(res);
+        const res = runPython(rest.slice(1).join(' '));
+        if (res.output) outLines.push(res.output);
       } else if (rest[0]) {
         const src = readFile(vfs, normalizePath(rest[0], cwd));
         if (src === null) {
           outLines.push(`python3: can't open file '${rest[0]}': [Errno 2] No such file or directory`);
         } else {
-          const res = runMiniPython(src);
-          if (res) outLines.push(res);
+          const res = runPython(src);
+          if (res.output) outLines.push(res.output);
         }
       } else {
         outLines.push(`Python ${ISO_DATA.pythonVersion} (Ubuntu 26.04 ISO) — use python3 -c "print(2+2)" ou python3 ola.py`);
@@ -644,15 +558,15 @@ function runSingleCommand(
 
     case 'node': {
       if (rest[0] === '-e' && rest[1]) {
-        const res = runMiniJs(rest.slice(1).join(' '));
-        if (res) outLines.push(res);
+        const res = runJavaScript(rest.slice(1).join(' '));
+        if (res.output) outLines.push(res.output);
       } else if (rest[0]) {
         const src = readFile(vfs, normalizePath(rest[0], cwd));
         if (src === null) {
           outLines.push(`node: Cannot find module '${normalizePath(rest[0], cwd)}'`);
         } else {
-          const res = runMiniJs(src);
-          if (res) outLines.push(res);
+          const res = runJavaScript(src);
+          if (res.output) outLines.push(res.output);
         }
       } else {
         outLines.push('Node.js on Ubuntu Mobile — use node -e "console.log(1+1)" ou node Projetos/app.js');
@@ -689,8 +603,22 @@ function runSingleCommand(
       break;
     }
 
+    case 'code': {
+      const target = rest[0] ? normalizePath(rest[0], cwd) : undefined;
+      const hasVsCode = installedExtra.includes('code') || installedExtra.includes('vscode');
+      if (hasVsCode) {
+        effects.push({ type: 'openApp', appId: 'vscode', filePath: target });
+        outLines.push(`Abrindo Visual Studio Code${target ? ` em ${target}` : ''}...`);
+      } else {
+        effects.push({ type: 'openApp', appId: 'editor', filePath: target });
+        outLines.push(
+          `VS Code ainda não está instalado. Abrindo Editor GNOME... (Instale com 'apt install code' ou pela Central Ubuntu)`,
+        );
+      }
+      break;
+    }
+
     case 'nano':
-    case 'code':
     case 'gedit': {
       const target = rest[0] ? normalizePath(rest[0], cwd) : undefined;
       effects.push({ type: 'openApp', appId: 'editor', filePath: target });

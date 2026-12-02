@@ -81,6 +81,26 @@ alias cls='clear'
 - Todos os arquivos criados em /home/ubuntu ficam salvos no aparelho
 `;
 
+  const sampleHtml = `<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <style>
+    body { font-family: system-ui, sans-serif; background: #18181b; color: #f4f4f5; padding: 20px; }
+    .card { background: #27272a; border-radius: 14px; padding: 16px; border: 1px solid #3f3f46; }
+    button { background: #E95420; color: #fff; border: 0; border-radius: 10px; padding: 10px 16px; font-weight: 700; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h2>Ubuntu 26.04 Mobile Web</h2>
+    <p id="msg">HTML + CSS + JS rodando ao vivo no seu iPhone.</p>
+    <button onclick="document.getElementById('msg').textContent = 'Clique detectado: ' + new Date().toLocaleTimeString()">Testar Interação</button>
+  </div>
+</body>
+</html>
+`;
+
   return makeDir('/', {
     bin: makeDir('bin', {
       bash: makeFile('bash', '[ELF binary /bin/bash]', '-rwxr-xr-x', 'root'),
@@ -159,6 +179,7 @@ alias cls='clear'
             'app.js',
             'console.log("Node.js no Ubuntu 26.04 Mobile!");\nconsole.log("2 + 2 =", 2 + 2);\n',
           ),
+          'index.html': makeFile('index.html', sampleHtml),
         }),
       }),
     }, 'drwxr-xr-x', 'root'),

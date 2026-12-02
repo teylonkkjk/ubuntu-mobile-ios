@@ -3,6 +3,7 @@ import {
   BatteryCharging,
   Calculator,
   Code2,
+  FileCode2,
   Folder,
   Grid,
   LayoutGrid,
@@ -30,6 +31,7 @@ import { NotesApp } from '../apps/NotesApp';
 import { SettingsApp } from '../apps/SettingsApp';
 import { SoftwareApp } from '../apps/SoftwareApp';
 import { TerminalApp } from '../apps/TerminalApp';
+import { VSCodeApp } from '../apps/VSCodeApp';
 import type { AppId } from '../os/types';
 import { useUbuntu, YARU_ACCENTS } from '../os/useUbuntuStore';
 import { ISO_DATA } from '../os/vfs';
@@ -43,6 +45,7 @@ const APP_CATALOG: {
   { id: 'terminal', label: 'Terminal', bg: 'linear-gradient(135deg, #4C1239, #300A24)', icon: Terminal },
   { id: 'files', label: 'Arquivos', bg: 'linear-gradient(135deg, #F97316, #E95420)', icon: Folder },
   { id: 'editor', label: 'Código', bg: 'linear-gradient(135deg, #2563EB, #1D4ED8)', icon: Code2 },
+  { id: 'vscode', label: 'VS Code', bg: 'linear-gradient(135deg, #0098FF, #007ACC)', icon: FileCode2 },
   { id: 'software', label: 'Central', bg: 'linear-gradient(135deg, #F59E0B, #D97706)', icon: ShoppingBag },
   { id: 'monitor', label: 'Monitor', bg: 'linear-gradient(135deg, #10B981, #047857)', icon: Activity },
   { id: 'settings', label: 'Ajustes', bg: 'linear-gradient(135deg, #64748B, #334155)', icon: Settings },
@@ -56,6 +59,7 @@ export function DesktopShell() {
   const {
     settings,
     updateSettings,
+    isVsCodeInstalled,
     windows,
     activeWindowId,
     overviewOpen,
@@ -92,6 +96,13 @@ export function DesktopShell() {
 
   const activeWindow = windows.find((w) => w.id === activeWindowId) || null;
 
+  const visibleApps = APP_CATALOG.filter(
+    (app) => app.id !== 'vscode' || isVsCodeInstalled,
+  );
+  const dockIds: AppId[] = isVsCodeInstalled
+    ? ['terminal', 'files', 'vscode', 'software', 'settings']
+    : DOCK_IDS;
+
   const renderAppContent = (appId: AppId, filePath?: string) => {
     switch (appId) {
       case 'terminal':
@@ -100,6 +111,8 @@ export function DesktopShell() {
         return <FilesApp initialPath={filePath} />;
       case 'editor':
         return <EditorApp initialPath={filePath} />;
+      case 'vscode':
+        return <VSCodeApp initialPath={filePath} />;
       case 'monitor':
         return <MonitorApp />;
       case 'settings':
@@ -163,7 +176,7 @@ export function DesktopShell() {
       {/* Área de Trabalho + Janela Aberta */}
       <main className="desktop-workspace">
         <div className="desktop-icons-grid">
-          {APP_CATALOG.map((app) => {
+          {visibleApps.map((app) => {
             const Icon = app.icon;
             return (
               <button
@@ -227,7 +240,7 @@ export function DesktopShell() {
       {/* Dock Ubuntu Mobile Inferior */}
       <footer className="ubuntu-dock-wrap">
         <div className="ubuntu-dock">
-          {DOCK_IDS.map((id) => {
+          {dockIds.map((id) => {
             const app = APP_CATALOG.find((a) => a.id === id)!;
             const Icon = app.icon;
             const isOpen = windows.some((w) => w.appId === id);
@@ -454,7 +467,7 @@ export function DesktopShell() {
             style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 18 }}
             onClick={(e) => e.stopPropagation()}
           >
-            {APP_CATALOG.filter((a) =>
+            {visibleApps.filter((a) =>
               a.label.toLowerCase().includes(drawerFilter.toLowerCase()),
             ).map((app) => {
               const Icon = app.icon;

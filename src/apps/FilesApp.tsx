@@ -15,7 +15,7 @@ import { useUbuntu } from '../os/useUbuntuStore';
 import { listDir, mkdir, normalizePath, removeNode, writeFile } from '../os/vfs';
 
 export function FilesApp({ initialPath }: { initialPath?: string }) {
-  const { vfs, setVfs, setCwd, openApp } = useUbuntu();
+  const { vfs, setVfs, setCwd, openApp, isVsCodeInstalled } = useUbuntu();
   const [path, setPath] = useState(initialPath || '/home/ubuntu');
   const [newMode, setNewMode] = useState<'dir' | 'file' | null>(null);
   const [newName, setNewName] = useState('');
@@ -213,6 +213,24 @@ export function FilesApp({ initialPath }: { initialPath?: string }) {
                     </div>
                   </div>
                 </div>
+
+                {item.type === 'file' && isVsCodeInstalled && (
+                  <button
+                    type="button"
+                    className="yaru-btn"
+                    style={{
+                      padding: '5px 8px',
+                      background: '#007ACC',
+                      color: '#fff',
+                      border: 'none',
+                      fontSize: 11,
+                    }}
+                    onClick={() => openApp('vscode', fullPath)}
+                    title="Abrir no VS Code"
+                  >
+                    VS Code
+                  </button>
+                )}
 
                 {path.startsWith('/home/ubuntu') && (
                   <button

@@ -32,6 +32,7 @@ const APP_TITLES: Record<AppId, string> = {
   terminal: 'Terminal',
   files: 'Arquivos',
   editor: 'Editor de Código',
+  vscode: 'Visual Studio Code',
   monitor: 'Monitor do Sistema',
   settings: 'Configurações',
   software: 'Central Ubuntu',
@@ -60,6 +61,9 @@ interface UbuntuContextValue {
   updateSettings: (next: Partial<UbuntuSettings>) => void;
   installedExtra: string[];
   setInstalledExtra: React.Dispatch<React.SetStateAction<string[]>>;
+  isVsCodeInstalled: boolean;
+  installVsCode: () => void;
+  uninstallVsCode: () => void;
   windows: OpenAppWindow[];
   activeWindowId: string | null;
   overviewOpen: boolean;
@@ -220,6 +224,29 @@ export function UbuntuProvider({ children }: { children: React.ReactNode }) {
     setInstalledExtra([]);
   }, []);
 
+  const isVsCodeInstalled = useMemo(
+    () => installedExtra.includes('code') || installedExtra.includes('vscode'),
+    [installedExtra],
+  );
+
+  const installVsCode = useCallback(() => {
+    setInstalledExtra((prev) =>
+      prev.includes('code') ? prev : ['code', ...prev.filter((p) => p !== 'vscode')],
+    );
+  }, []);
+
+  const uninstallVsCode = useCallback(() => {
+    setInstalledExtra((prev) => prev.filter((p) => p !== 'code' && p !== 'vscode'));
+    setWindows((prev) => {
+      const next = prev.filter((w) => w.appId !== 'vscode');
+      setActiveWindowId((cur) => {
+        if (!cur) return null;
+        return next.some((w) => w.id === cur) ? cur : (next[next.length - 1]?.id ?? null);
+      });
+      return next;
+    });
+  }, []);
+
   const value = useMemo<UbuntuContextValue>(
     () => ({
       stage,
@@ -232,6 +259,9 @@ export function UbuntuProvider({ children }: { children: React.ReactNode }) {
       updateSettings,
       installedExtra,
       setInstalledExtra,
+      isVsCodeInstalled,
+      installVsCode,
+      uninstallVsCode,
       windows,
       activeWindowId,
       overviewOpen,
@@ -256,6 +286,9 @@ export function UbuntuProvider({ children }: { children: React.ReactNode }) {
       settings,
       updateSettings,
       installedExtra,
+      isVsCodeInstalled,
+      installVsCode,
+      uninstallVsCode,
       windows,
       activeWindowId,
       overviewOpen,

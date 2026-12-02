@@ -33,6 +33,7 @@ export type AppId =
   | 'terminal'
   | 'files'
   | 'editor'
+  | 'vscode'
   | 'monitor'
   | 'settings'
   | 'software'

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { runCodeSource, runJavaScript, runPython } from '../codeRunner';
 import { executeShellLine, getAutocompleteSuggestions } from '../shellEngine';
 import {
   createInitialVfs,
@@ -112,5 +113,108 @@ describe('Linux VFS & Bash 5.3 shell engine', () => {
     expect(normalizePath('~/Documentos/../Imagens')).toBe('/home/ubuntu/Imagens');
     expect(listDir(vfs, '/home/ubuntu').length).toBeGreaterThan(3);
     expect(getAutocompleteSuggestions('cat meu_', vfs, '/home/ubuntu')).toContain('meu_script.sh');
+  });
+
+  it('installs and uninstalls VS Code via apt and routes code command accordingly', () => {
+    const vfs = createInitialVfs();
+    const baseCtx = {
+      vfs,
+      cwd: '/home/ubuntu',
+      userName: 'ubuntu',
+      hostname: 'ubuntu-iphone',
+      history: [],
+      installedExtra: [] as string[],
+      uptimeSec: 120,
+    };
+
+    const beforeInstall = executeShellLine('code ola.py', baseCtx);
+    expect(beforeInstall.effects).toContainEqual({
+      type: 'openApp',
+      appId: 'editor',
+      filePath: '/home/ubuntu/ola.py',
+    });
+
+    const installRes = executeShellLine('apt install vscode', baseCtx);
+    expect(installRes.installedExtra).toContain('code');
+
+    const afterInstall = executeShellLine('code Projetos/app.js', {
+      ...baseCtx,
+      installedExtra: installRes.installedExtra,
+    });
+    expect(afterInstall.effects).toContainEqual({
+      type: 'openApp',
+      appId: 'vscode',
+      filePath: '/home/ubuntu/Projetos/app.js',
+    });
+
+    const removeRes = executeShellLine('apt remove code', {
+      ...baseCtx,
+      installedExtra: installRes.installedExtra,
+    });
+    expect(removeRes.installedExtra).not.toContain('code');
+  });
+});
+
+describe('Upgraded Python, JS/TS, HTML & Bash code runner', () => {
+  it('executes Python conditionals, loops, functions, f-strings, math, and slices', () => {
+    const src = `
+import math
+
+def fatorial(n):
+    if n <= 1:
+        return 1
+    return n * fatorial(n - 1)
+
+pares = [x * 2 for x in range(4) if x > 0]
+soma = 0
+for idx, val in enumerate(pares):
+    soma += val + idx
+
+texto = "Ubuntu"
+print(f"Fatorial(5)={fatorial(5)}, Soma={soma}, Inv={texto[::-1]}, Pi={math.pi:.2f}")
+
+c = 0
+while c < 2:
+    if c == 0:
+        print("inicio")
+    elif c == 1:
+        print("fim")
+    else:
+        print("nunca")
+    c += 1
+`;
+    const res = runPython(src);
+    expect(res.isError).toBe(false);
+    expect(res.output).toContain('Fatorial(5)=120, Soma=15, Inv=utnubU, Pi=3.14');
+    expect(res.output).toContain('inicio\nfim');
+  });
+
+  it('catches Python syntax/runtime errors and guards against infinite loops', () => {
+    const divZero = runPython('print(10 / 0)');
+    expect(divZero.isError).toBe(true);
+    expect(divZero.output).toContain('ZeroDivisionError');
+
+    const infLoop = runPython('while True:\n    pass');
+    expect(infLoop.isError).toBe(true);
+    expect(infLoop.output).toContain('RuntimeError');
+  });
+
+  it('executes JavaScript, TypeScript, and renders HTML previews cleanly', () => {
+    const js = runJavaScript('const info = { ok: true, n: 7 }; console.log("Res:", info);');
+    expect(js.isError).toBe(false);
+    expect(js.output).toContain('"ok": true');
+
+    const tsRes = runCodeSource(
+      '/home/ubuntu/demo.ts',
+      'const msg: string = "TS OK";\nfunction dbl(n: number): number { return n * 2; }\nconsole.log(msg, dbl(21));',
+      () => '',
+    );
+    expect(tsRes.isError).toBe(false);
+    expect(tsRes.output).toContain('TS OK 42');
+
+    const htmlRes = runCodeSource('/home/ubuntu/Projetos/index.html', '<h1>Hi</h1>', () => '');
+    expect(htmlRes.isError).toBe(false);
+    expect(htmlRes.isHtmlPreview).toBe(true);
+    expect(htmlRes.htmlContent).toBe('<h1>Hi</h1>');
   });
 });
