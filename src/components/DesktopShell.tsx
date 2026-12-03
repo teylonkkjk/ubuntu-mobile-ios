@@ -5,11 +5,15 @@ import {
   BookOpen,
   Calculator,
   Calendar,
+  Camera,
+  Clock,
+  CloudSun,
   Code2,
   Columns2,
   Download,
   FileCode2,
   Folder,
+  FolderPlus,
   Globe,
   Grid,
   Image as ImageIcon,
@@ -25,17 +29,23 @@ import {
   Send,
   Server,
   Settings,
+  Shield,
   ShoppingBag,
   StickyNote,
   Sun,
   Terminal,
+  Trash2,
   Volume2,
   Wifi,
+  Wrench,
   X,
   type LucideProps,
 } from 'lucide-react';
 import { type FC, useEffect, useState } from 'react';
 import { CalculatorApp } from '../apps/CalculatorApp';
+import { CameraApp } from '../apps/CameraApp';
+import { ClockApp } from '../apps/ClockApp';
+import { DevToolsApp } from '../apps/DevToolsApp';
 import { DocsApp } from '../apps/DocsApp';
 import { EditorApp } from '../apps/EditorApp';
 import { FilesApp } from '../apps/FilesApp';
@@ -51,11 +61,13 @@ import { RestClientApp } from '../apps/RestClientApp';
 import { SettingsApp } from '../apps/SettingsApp';
 import { SoftwareApp } from '../apps/SoftwareApp';
 import { SshApp } from '../apps/SshApp';
+import { SystemdApp } from '../apps/SystemdApp';
 import { TerminalApp } from '../apps/TerminalApp';
 import { VSCodeApp } from '../apps/VSCodeApp';
+import { WeatherApp } from '../apps/WeatherApp';
 import type { AppId } from '../os/types';
 import { useUbuntu, YARU_ACCENTS } from '../os/useUbuntuStore';
-import { findNodes, ISO_DATA, readFile } from '../os/vfs';
+import { findNodes, ISO_DATA, mkdir, readFile, TRASH_FILES_DIR } from '../os/vfs';
 
 const APP_CATALOG: {
   id: AppId;
@@ -81,6 +93,11 @@ const APP_CATALOG: {
   { id: 'settings', label: 'Ajustes', bg: 'linear-gradient(135deg, #64748B, #334155)', icon: Settings },
   { id: 'calculator', label: 'Calculadora', bg: 'linear-gradient(135deg, #0EA5E9, #0369A1)', icon: Calculator },
   { id: 'notes', label: 'Notas', bg: 'linear-gradient(135deg, #EC4899, #BE185D)', icon: StickyNote },
+  { id: 'systemd', label: 'Serviços', bg: 'linear-gradient(135deg, #DC2626, #991B1B)', icon: Shield },
+  { id: 'weather', label: 'Clima', bg: 'linear-gradient(135deg, #0284C7, #0369A1)', icon: CloudSun },
+  { id: 'clock', label: 'Relógio', bg: 'linear-gradient(135deg, #4F46E5, #312E81)', icon: Clock },
+  { id: 'camera', label: 'Câmera', bg: 'linear-gradient(135deg, #059669, #065F46)', icon: Camera },
+  { id: 'devtools', label: 'DevTools', bg: 'linear-gradient(135deg, #7C3AED, #4C1D95)', icon: Wrench },
 ];
 
 const DOCK_IDS: AppId[] = ['firefox', 'files', 'terminal', 'editor', 'software'];
@@ -88,6 +105,7 @@ const DOCK_IDS: AppId[] = ['firefox', 'files', 'terminal', 'editor', 'software']
 export function DesktopShell() {
   const {
     vfs,
+    setVfs,
     settings,
     updateSettings,
     isVsCodeInstalled,
@@ -107,6 +125,8 @@ export function DesktopShell() {
     minimizeAll,
     rebootSystem,
     setStage,
+    toast,
+    showToast,
   } = useUbuntu();
 
   const [clock, setClock] = useState(() =>
@@ -185,6 +205,16 @@ export function DesktopShell() {
         return <CalculatorApp />;
       case 'notes':
         return <NotesApp />;
+      case 'systemd':
+        return <SystemdApp />;
+      case 'clock':
+        return <ClockApp />;
+      case 'weather':
+        return <WeatherApp />;
+      case 'camera':
+        return <CameraApp />;
+      case 'devtools':
+        return <DevToolsApp />;
     }
   };
 
@@ -249,6 +279,32 @@ export function DesktopShell() {
 
       {/* Área de Trabalho + Janela Aberta */}
       <main className="desktop-workspace">
+        {toast && (
+          <div
+            role="status"
+            style={{
+              position: 'absolute',
+              top: 10,
+              left: '50%',
+              transform: 'translateX(-50%)',
+              zIndex: 80,
+              background: 'rgba(24, 24, 30, 0.94)',
+              color: '#F8FAFC',
+              border: '1px solid var(--yaru-accent)',
+              borderRadius: 999,
+              padding: '7px 14px',
+              fontSize: 12.5,
+              fontWeight: 600,
+              boxShadow: '0 8px 24px rgba(0,0,0,0.45)',
+              maxWidth: '90%',
+              textAlign: 'center',
+              pointerEvents: 'none',
+            }}
+          >
+            {toast}
+          </div>
+        )}
+
         <div className="desktop-icons-grid">
           {desktopApps.map((app) => {
             const Icon = app.icon;
@@ -267,6 +323,65 @@ export function DesktopShell() {
             );
           })}
         </div>
+
+        {!activeWindow && !overviewOpen && !drawerOpen && (
+          <div
+            style={{
+              position: 'absolute',
+              bottom: 10,
+              left: '50%',
+              transform: 'translateX(-50%)',
+              display: 'flex',
+              gap: 6,
+              padding: '5px 8px',
+              borderRadius: 999,
+              background: 'rgba(18, 18, 22, 0.72)',
+              backdropFilter: 'blur(12px)',
+              border: '1px solid rgba(255,255,255,0.12)',
+              zIndex: 4,
+              maxWidth: '94%',
+              overflowX: 'auto',
+            }}
+          >
+            <button
+              type="button"
+              className="yaru-btn"
+              style={{ padding: '4px 9px', fontSize: 11, flexShrink: 0 }}
+              onClick={() => {
+                const folderName = `Pasta_${new Date().toTimeString().slice(0, 5).replace(':', '')}`;
+                const target = `/home/ubuntu/${folderName}`;
+                setVfs((prev) => mkdir(prev, target, true));
+                showToast(`Pasta criada: ${target}`);
+              }}
+            >
+              <FolderPlus size={12} /> Nova Pasta
+            </button>
+            <button
+              type="button"
+              className="yaru-btn"
+              style={{ padding: '4px 9px', fontSize: 11, flexShrink: 0 }}
+              onClick={() => openApp('weather')}
+            >
+              <CloudSun size={12} /> Clima
+            </button>
+            <button
+              type="button"
+              className="yaru-btn"
+              style={{ padding: '4px 9px', fontSize: 11, flexShrink: 0 }}
+              onClick={() => openApp('systemd')}
+            >
+              <Shield size={12} /> Serviços
+            </button>
+            <button
+              type="button"
+              className="yaru-btn"
+              style={{ padding: '4px 9px', fontSize: 11, flexShrink: 0 }}
+              onClick={() => openApp('files', TRASH_FILES_DIR)}
+            >
+              <Trash2 size={12} /> Lixeira
+            </button>
+          </div>
+        )}
 
         {/* Janelas Ativas / Split View Yaru Mobile */}
         {activeWindow && (
@@ -744,6 +859,7 @@ export function DesktopShell() {
               background: 'rgba(255,255,255,0.12)',
               color: '#fff',
               borderColor: 'rgba(255,255,255,0.2)',
+              fontSize: 16,
             }}
           />
 

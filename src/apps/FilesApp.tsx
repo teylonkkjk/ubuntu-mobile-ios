@@ -12,6 +12,7 @@ import {
   Home,
   Image as ImageIcon,
   Package,
+  RotateCcw,
   Terminal,
   Trash2,
   Upload,
@@ -19,7 +20,21 @@ import {
 } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { useUbuntu } from '../os/useUbuntuStore';
-import { getNode, listDir, mkdir, normalizePath, readFile, removeNode, writeFile, type VfsNode } from '../os/vfs';
+import {
+  emptyTrash,
+  getNode,
+  listDir,
+  listTrash,
+  mkdir,
+  moveToTrash,
+  normalizePath,
+  readFile,
+  removeNode,
+  restoreFromTrash,
+  TRASH_FILES_DIR,
+  writeFile,
+  type VfsNode,
+} from '../os/vfs';
 import { unzipVfsFile, zipVfsPath } from '../os/zipEngine';
 
 interface DebPackageInfo {
@@ -105,6 +120,7 @@ export function FilesApp({ initialPath }: { initialPath?: string }) {
     installedExtra,
     setInstalledExtra,
     installVsCode,
+    showToast,
   } = useUbuntu();
   const [path, setPath] = useState(initialPath || '/home/ubuntu');
   const [newMode, setNewMode] = useState<'dir' | 'file' | null>(null);
@@ -115,6 +131,8 @@ export function FilesApp({ initialPath }: { initialPath?: string }) {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const backupInputRef = useRef<HTMLInputElement | null>(null);
 
+  const inTrash = path === TRASH_FILES_DIR;
+  const trashRecords = inTrash ? listTrash(vfs) : [];
   const items = listDir(vfs, path);
   const parts = path === '/' ? [] : path.slice(1).split('/');
 
@@ -240,6 +258,7 @@ export function FilesApp({ initialPath }: { initialPath?: string }) {
           { label: 'Downloads', target: '/home/ubuntu/Downloads', icon: Folder },
           { label: 'Imagens', target: '/home/ubuntu/Imagens', icon: Folder },
           { label: 'Projetos', target: '/home/ubuntu/Projetos', icon: Folder },
+          { label: 'Lixeira', target: TRASH_FILES_DIR, icon: Trash2 },
           { label: 'Raiz /', target: '/', icon: HardDrive },
         ].map((q) => (
           <button
@@ -456,9 +475,39 @@ export function FilesApp({ initialPath }: { initialPath?: string }) {
 
       {/* Lista de Arquivos */}
       <div style={{ flex: 1, overflowY: 'auto', padding: 10, display: 'flex', flexDirection: 'column', gap: 6 }}>
+        {inTrash && (
+          <div
+            className="yaru-card"
+            style={{
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              gap: 8,
+              borderColor: '#EF4444',
+            }}
+          >
+            <span style={{ fontSize: 12 }}>
+              <strong>Lixeira Ubuntu:</strong> {items.length} item(ns)
+            </span>
+            <button
+              type="button"
+              className="yaru-btn"
+              style={{ padding: '5px 9px', fontSize: 11.5, color: '#FCA5A5' }}
+              disabled={items.length === 0}
+              onClick={() => {
+                setVfs((prev) => emptyTrash(prev));
+                showToast('Lixeira esvaziada.');
+              }}
+            >
+              <Trash2 size={13} /> Esvaziar Lixeira
+            </button>
+          </div>
+        )}
         {items.length === 0 ? (
           <div style={{ textAlign: 'center', color: 'var(--yaru-text-dim)', padding: 28, fontSize: 13 }}>
-            Pasta vazia. Use "Importar do iPhone" acima ou crie um arquivo novo.
+            {inTrash
+              ? 'Lixeira vazia.'
+              : 'Pasta vazia. Use "Importar do iPhone" acima ou crie um arquivo novo.'}
           </div>
         ) : (
           items.map((item) => {
@@ -519,8 +568,16 @@ export function FilesApp({ initialPath }: { initialPath?: string }) {
                       {item.name}
                     </div>
                     <div className="mono" style={{ fontSize: 11, color: 'var(--yaru-text-dim)' }}>
-                      {item.permissions} • {item.type === 'dir' ? `${Object.keys(item.children || {}).length} itens` : `${(item.content || '').length} B`}
+                      {item.permissions} ({item.owner}) • {item.type === 'dir' ? `${Object.keys(item.children || {}).length} itens` : `${(item.content || '').length} B`}
                     </div>
+                    {inTrash && (() => {
+                      const rec = trashRecords.find((r) => r.trashName === item.name);
+                      return rec ? (
+                        <div className="mono" style={{ fontSize: 10.5, color: '#9CA3AF' }}>
+                          Origem: {rec.originalPath}
+                        </div>
+                      ) : null;
+                    })()}
                   </div>
                 </div>
 
@@ -614,6 +671,26 @@ export function FilesApp({ initialPath }: { initialPath?: string }) {
                   </button>
                 )}
 
+                {inTrash && (
+                  <button
+                    type="button"
+                    className="yaru-btn primary"
+                    style={{ padding: '5px 7px', fontSize: 11 }}
+                    onClick={() => {
+                      try {
+                        const res = restoreFromTrash(vfs, item.name);
+                        setVfs(res.vfs);
+                        showToast(`Restaurado: ${res.restoredPath}`);
+                      } catch (err) {
+                        flashMsg(err instanceof Error ? err.message : String(err));
+                      }
+                    }}
+                    title="Restaurar para pasta original"
+                  >
+                    <RotateCcw size={12} /> Restaurar
+                  </button>
+                )}
+
                 {path.startsWith('/home/ubuntu') && (
                   <button
                     type="button"
@@ -621,9 +698,19 @@ export function FilesApp({ initialPath }: { initialPath?: string }) {
                     style={{ padding: '5px 7px' }}
                     onClick={() => {
                       try {
-                        setVfs((prev) => removeNode(prev, fullPath, true));
-                      } catch {}
+                        if (inTrash) {
+                          setVfs((prev) => removeNode(prev, fullPath, true));
+                          showToast(`Removido permanentemente: ${item.name}`);
+                        } else {
+                          const res = moveToTrash(vfs, fullPath);
+                          setVfs(res.vfs);
+                          showToast(`Movido para a Lixeira: ${item.name}`);
+                        }
+                      } catch (err) {
+                        flashMsg(err instanceof Error ? err.message : String(err));
+                      }
                     }}
+                    title={inTrash ? 'Apagar permanentemente' : 'Mover para Lixeira'}
                   >
                     <Trash2 size={13} color="#EF4444" />
                   </button>

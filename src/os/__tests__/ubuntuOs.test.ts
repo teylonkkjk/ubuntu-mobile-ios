@@ -5,11 +5,18 @@ import { findLanguageByPath, LANGUAGE_CATALOG } from '../remoteCompiler';
 import { executeShellLine, getAutocompleteSuggestions } from '../shellEngine';
 import { createZipArchive, extractZipArchive, unzipVfsFile, zipVfsPath } from '../zipEngine';
 import {
+  chmodNode,
+  chownNode,
   createInitialVfs,
+  emptyTrash,
+  getNode,
   ISO_DATA,
   listDir,
+  listTrash,
+  moveToTrash,
   normalizePath,
   readFile,
+  restoreFromTrash,
   writeFile,
 } from '../vfs';
 
@@ -520,5 +527,95 @@ SELECT COUNT(*) AS qtd FROM devs;
       appId: 'media',
       filePath: undefined,
     });
+  });
+});
+
+describe('Linux permissions, Trash, systemd, UFW, journalctl and Unix utilities', () => {
+  it('supports chmodNode (octal and symbolic) and chownNode on VFS nodes', () => {
+    let vfs = createInitialVfs();
+    vfs = writeFile(vfs, '/home/ubuntu/script.sh', 'echo ok\n');
+    vfs = chmodNode(vfs, '/home/ubuntu/script.sh', '755');
+    expect(getNode(vfs, '/home/ubuntu/script.sh')?.permissions).toBe('-rwxr-xr-x');
+
+    vfs = chmodNode(vfs, '/home/ubuntu/script.sh', 'o-x');
+    expect(getNode(vfs, '/home/ubuntu/script.sh')?.permissions).toBe('-rwxr-xr--');
+
+    vfs = chownNode(vfs, '/home/ubuntu/script.sh', 'root');
+    expect(getNode(vfs, '/home/ubuntu/script.sh')?.owner).toBe('root');
+  });
+
+  it('moves files to Trash, restores them, and empties Trash cleanly', () => {
+    let vfs = createInitialVfs();
+    vfs = writeFile(vfs, '/home/ubuntu/Documentos/nota.txt', 'Conteudo importante');
+
+    const moved = moveToTrash(vfs, '/home/ubuntu/Documentos/nota.txt');
+    vfs = moved.vfs;
+    expect(readFile(vfs, '/home/ubuntu/Documentos/nota.txt')).toBeNull();
+
+    const trashItems = listTrash(vfs);
+    expect(trashItems.some((t) => t.originalPath === '/home/ubuntu/Documentos/nota.txt')).toBe(true);
+
+    const restored = restoreFromTrash(vfs, moved.record.trashName);
+    vfs = restored.vfs;
+    expect(restored.restoredPath).toBe('/home/ubuntu/Documentos/nota.txt');
+    expect(readFile(vfs, '/home/ubuntu/Documentos/nota.txt')).toBe('Conteudo importante');
+
+    const movedAgain = moveToTrash(vfs, '/home/ubuntu/Documentos/nota.txt');
+    vfs = emptyTrash(movedAgain.vfs);
+    expect(listTrash(vfs).length).toBe(0);
+  });
+
+  it('executes systemd, ufw, journalctl, crontab, dmesg, sudo, useradd and unix text pipes', () => {
+    const vfs = createInitialVfs();
+    const ctx = {
+      vfs,
+      cwd: '/home/ubuntu',
+      userName: 'ubuntu',
+      hostname: 'ubuntu-iphone',
+      history: [],
+      installedExtra: [] as string[],
+      uptimeSec: 250,
+    };
+
+    expect(executeShellLine('systemctl status ssh', ctx).output).toContain('active (running)');
+    expect(executeShellLine('systemctl stop ssh', ctx).output).toContain('parado');
+    expect(executeShellLine('systemctl status ssh', ctx).output).toContain('inactive (dead)');
+    expect(executeShellLine('systemctl start ssh', ctx).output).toContain('iniciado');
+
+    expect(executeShellLine('ufw allow 8080/tcp', ctx).output).toContain('8080/tcp');
+    expect(executeShellLine('ufw status numbered', ctx).output).toContain('8080/tcp');
+    expect(executeShellLine('journalctl -n 5', ctx).output).toContain('ubuntu-iphone');
+    expect(executeShellLine('crontab -l', ctx).output).toContain('apt update');
+    expect(executeShellLine('dmesg', ctx).output).toContain('ARM64');
+
+    const userRes = executeShellLine('sudo useradd dev', ctx);
+    expect(userRes.output).toContain("Usuário 'dev' criado");
+    expect(readFile(userRes.vfs, '/etc/passwd')).toContain('dev:x:');
+    expect(getNode(userRes.vfs, '/home/dev')?.type).toBe('dir');
+
+    const duRes = executeShellLine('du -sh /home/ubuntu', { ...ctx, vfs: userRes.vfs });
+    expect(duRes.output).toContain('/home/ubuntu');
+    expect(executeShellLine('which python3', ctx).output).toBe('/usr/bin/python3');
+
+    const b64 = executeShellLine('echo "Ubuntu" | base64 | base64 -d', ctx);
+    expect(b64.output).toBe('Ubuntu');
+
+    expect(executeShellLine('echo "abc" | rev', ctx).output).toBe('cba');
+    expect(executeShellLine('echo "ola mundo" | sed "s/mundo/Linux/"', ctx).output).toBe('ola Linux');
+
+    vfs && expect(
+      executeShellLine('printf_ignored', ctx).output,
+    ).toContain('não encontrado');
+
+    const sortedVfs = writeFile(vfs, '/home/ubuntu/lista.txt', 'b\na\nb\n');
+    const sortUniq = executeShellLine('sort lista.txt | uniq', { ...ctx, vfs: sortedVfs });
+    expect(sortUniq.output).toBe('a\nb');
+
+    expect(executeShellLine('services', ctx).effects).toContainEqual({ type: 'openApp', appId: 'systemd' });
+    expect(executeShellLine('clock', ctx).effects).toContainEqual({ type: 'openApp', appId: 'clock' });
+    expect(executeShellLine('weather', ctx).effects).toContainEqual({ type: 'openApp', appId: 'weather' });
+    expect(executeShellLine('camera', ctx).effects).toContainEqual({ type: 'openApp', appId: 'camera' });
+    expect(executeShellLine('devtools', ctx).effects).toContainEqual({ type: 'openApp', appId: 'devtools' });
+    expect(executeShellLine('htop', ctx).effects).toContainEqual({ type: 'openApp', appId: 'monitor' });
   });
 });

@@ -456,3 +456,165 @@ export function getVfsStats(root: VfsNode): { files: number; dirs: number; bytes
   walk(root);
   return { files, dirs, bytes };
 }
+
+export const TRASH_FILES_DIR = '/home/ubuntu/.local/share/Trash/files';
+export const TRASH_META_PATH = '/home/ubuntu/.local/share/Trash/metadata.json';
+
+export interface TrashRecord {
+  trashName: string;
+  originalPath: string;
+  deletedAt: number;
+  isDir: boolean;
+}
+
+function triadToRwx(digit: number): string {
+  return (
+    (digit & 4 ? 'r' : '-') +
+    (digit & 2 ? 'w' : '-') +
+    (digit & 1 ? 'x' : '-')
+  );
+}
+
+export function chmodNode(root: VfsNode, absPath: string, modeStr: string): VfsNode {
+  const norm = normalizePath(absPath, '/');
+  const next = cloneNode(root);
+  const target = getNode(next, norm);
+  if (!target) throw new Error(`chmod: impossível acessar '${absPath}': Arquivo ou diretório inexistente`);
+
+  const prefix = target.type === 'dir' ? 'd' : '-';
+  const curPerm = (target.permissions || (target.type === 'dir' ? 'drwxr-xr-x' : '-rw-r--r--')).slice(1, 10).padEnd(9, '-');
+
+  let nextBits = curPerm;
+  const octalMatch = modeStr.trim().match(/^0?([0-7]{3})$/);
+  if (octalMatch) {
+    const digits = octalMatch[1].split('').map((d) => Number(d));
+    nextBits = triadToRwx(digits[0]) + triadToRwx(digits[1]) + triadToRwx(digits[2]);
+  } else {
+    const symMatch = modeStr.trim().match(/^([ugoa]*)([+-])([rwx]+)$/);
+    if (!symMatch) {
+      throw new Error(`chmod: modo inválido '${modeStr}'`);
+    }
+    const who = symMatch[1] || 'a';
+    const op = symMatch[2];
+    const flags = symMatch[3];
+    const chars = nextBits.split('');
+    const groups = [
+      { key: 'u', offset: 0 },
+      { key: 'g', offset: 3 },
+      { key: 'o', offset: 6 },
+    ];
+    for (const grp of groups) {
+      if (who.includes('a') || who.includes(grp.key)) {
+        if (flags.includes('r')) chars[grp.offset] = op === '+' ? 'r' : '-';
+        if (flags.includes('w')) chars[grp.offset + 1] = op === '+' ? 'w' : '-';
+        if (flags.includes('x')) chars[grp.offset + 2] = op === '+' ? 'x' : '-';
+      }
+    }
+    nextBits = chars.join('');
+  }
+
+  target.permissions = `${prefix}${nextBits}`;
+  target.mtime = Date.now();
+  return next;
+}
+
+export function chownNode(root: VfsNode, absPath: string, owner: string): VfsNode {
+  const cleanOwner = owner.split(':')[0].trim();
+  if (!cleanOwner) throw new Error('chown: usuário inválido');
+  const norm = normalizePath(absPath, '/');
+  const next = cloneNode(root);
+  const target = getNode(next, norm);
+  if (!target) throw new Error(`chown: impossível acessar '${absPath}': Arquivo ou diretório inexistente`);
+  target.owner = cleanOwner;
+  target.mtime = Date.now();
+  return next;
+}
+
+export function listTrash(root: VfsNode): TrashRecord[] {
+  const raw = readFile(root, TRASH_META_PATH);
+  let records: TrashRecord[] = [];
+  if (raw) {
+    try {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) records = parsed as TrashRecord[];
+    } catch {
+      records = [];
+    }
+  }
+  const dir = getNode(root, TRASH_FILES_DIR);
+  const existingNames = new Set(Object.keys(dir?.children || {}));
+  return records.filter((r) => existingNames.has(r.trashName));
+}
+
+export function moveToTrash(root: VfsNode, absPath: string): { vfs: VfsNode; record: TrashRecord } {
+  const norm = normalizePath(absPath, '/');
+  if (norm === '/' || norm === '/home' || norm === '/home/ubuntu' || norm.startsWith('/home/ubuntu/.local/share/Trash')) {
+    throw new Error(`Não é permitido mover '${norm}' para a Lixeira.`);
+  }
+  const srcNode = getNode(root, norm);
+  if (!srcNode) throw new Error(`Arquivo ou pasta não encontrado: ${norm}`);
+
+  let next = mkdir(root, TRASH_FILES_DIR, true);
+  const trashDir = getNode(next, TRASH_FILES_DIR);
+  let trashName = srcNode.name;
+  if (trashDir?.children?.[trashName]) {
+    trashName = `${srcNode.name}_${Date.now().toString(36)}`;
+  }
+
+  const trashPath = `${TRASH_FILES_DIR}/${trashName}`;
+  next = copyOrMoveNode(next, norm, trashPath, true);
+
+  const record: TrashRecord = {
+    trashName,
+    originalPath: norm,
+    deletedAt: Date.now(),
+    isDir: srcNode.type === 'dir',
+  };
+  const existing = listTrash(next).filter((r) => r.trashName !== trashName);
+  next = writeFile(next, TRASH_META_PATH, JSON.stringify([record, ...existing], null, 2), false);
+  return { vfs: next, record };
+}
+
+export function restoreFromTrash(root: VfsNode, trashName: string): { vfs: VfsNode; restoredPath: string } {
+  const records = listTrash(root);
+  const rec = records.find((r) => r.trashName === trashName);
+  const srcPath = `${TRASH_FILES_DIR}/${trashName}`;
+  const srcNode = getNode(root, srcPath);
+  if (!srcNode) throw new Error(`Item não encontrado na Lixeira: ${trashName}`);
+
+  const targetPath = rec?.originalPath || `/home/ubuntu/${trashName}`;
+  const lastSlash = targetPath.lastIndexOf('/');
+  const parentDir = lastSlash > 0 ? targetPath.slice(0, lastSlash) : '/';
+
+  let next = mkdir(root, parentDir, true);
+  next = copyOrMoveNode(next, srcPath, targetPath, true);
+  const remaining = records.filter((r) => r.trashName !== trashName);
+  next = writeFile(next, TRASH_META_PATH, JSON.stringify(remaining, null, 2), false);
+  return { vfs: next, restoredPath: targetPath };
+}
+
+export function emptyTrash(root: VfsNode): VfsNode {
+  let next = mkdir(root, TRASH_FILES_DIR, true);
+  const trashDir = getNode(next, TRASH_FILES_DIR);
+  if (trashDir) {
+    trashDir.children = {};
+    trashDir.mtime = Date.now();
+  }
+  next = writeFile(next, TRASH_META_PATH, '[]', false);
+  return next;
+}
+
+export function getNodeSizeBytes(root: VfsNode, absPath: string): number {
+  const node = getNode(root, absPath);
+  if (!node) return 0;
+  let total = 0;
+  function walk(n: VfsNode) {
+    if (n.type === 'dir') {
+      Object.values(n.children || {}).forEach(walk);
+    } else {
+      total += (n.content || '').length;
+    }
+  }
+  walk(node);
+  return total;
+}

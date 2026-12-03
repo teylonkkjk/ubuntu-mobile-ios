@@ -50,6 +50,11 @@ const APP_TITLES: Record<AppId, string> = {
   software: 'Central Ubuntu',
   calculator: 'Calculadora',
   notes: 'Notas Rápidas',
+  systemd: 'Serviços & Firewall',
+  clock: 'Relógio',
+  weather: 'Clima',
+  camera: 'Câmera & Áudio',
+  devtools: 'DevTools Linux',
 };
 
 const DEFAULT_SETTINGS: UbuntuSettings = {
@@ -103,6 +108,8 @@ interface UbuntuContextValue {
   resetFileSystem: () => void;
   uptimeSec: number;
   terminalOpenCount: number;
+  toast: string | null;
+  showToast: (msg: string) => void;
 }
 
 const UbuntuContext = createContext<UbuntuContextValue | null>(null);
@@ -156,7 +163,20 @@ export function UbuntuProvider({ children }: { children: React.ReactNode }) {
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [quickSettingsOpen, setQuickSettingsOpen] = useState(false);
   const [uptimeSec, setUptimeSec] = useState(1);
+  const [toast, setToast] = useState<string | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
   const vfsHydratedRef = useRef(false);
+
+  const showToast = useCallback((msg: string) => {
+    setToast(msg);
+    if (toastTimerRef.current !== null) {
+      window.clearTimeout(toastTimerRef.current);
+    }
+    toastTimerRef.current = window.setTimeout(() => {
+      setToast(null);
+      toastTimerRef.current = null;
+    }, 2800);
+  }, []);
 
   useEffect(() => {
     const timer = window.setInterval(() => setUptimeSec((s) => s + 1), 1000);
@@ -344,6 +364,8 @@ export function UbuntuProvider({ children }: { children: React.ReactNode }) {
       resetFileSystem,
       uptimeSec,
       terminalOpenCount: windows.length,
+      toast,
+      showToast,
     }),
     [
       stage,
@@ -371,6 +393,8 @@ export function UbuntuProvider({ children }: { children: React.ReactNode }) {
       rebootSystem,
       resetFileSystem,
       uptimeSec,
+      toast,
+      showToast,
     ],
   );
 

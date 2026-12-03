@@ -1,6 +1,9 @@
 import {
   BookOpen,
+  Camera,
   Check,
+  Clock,
+  CloudSun,
   Code2,
   Cpu,
   Download,
@@ -16,7 +19,9 @@ import {
   Search,
   Send,
   Server,
+  Shield,
   Trash2,
+  Wrench,
 } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { useUbuntu } from '../os/useUbuntuStore';
@@ -406,6 +411,96 @@ export function SoftwareApp() {
                 </div>
               </div>
               <button type="button" className="yaru-btn" onClick={() => openApp('paint')}>
+                Abrir
+              </button>
+            </div>
+
+            <div
+              className="yaru-card"
+              style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                <div style={{ width: 38, height: 38, borderRadius: 10, background: 'linear-gradient(135deg, #DC2626, #991B1B)', display: 'grid', placeItems: 'center', flexShrink: 0 }}>
+                  <Shield size={20} color="#fff" />
+                </div>
+                <div>
+                  <strong style={{ fontSize: 14 }}>Serviços & Firewall (systemd/ufw)</strong>
+                  <div style={{ fontSize: 11.5, color: '#22C55E' }}>Daemons systemd, regras UFW, journalctl e crontab</div>
+                </div>
+              </div>
+              <button type="button" className="yaru-btn" onClick={() => openApp('systemd')}>
+                Abrir
+              </button>
+            </div>
+
+            <div
+              className="yaru-card"
+              style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                <div style={{ width: 38, height: 38, borderRadius: 10, background: 'linear-gradient(135deg, #0284C7, #0369A1)', display: 'grid', placeItems: 'center', flexShrink: 0 }}>
+                  <CloudSun size={20} color="#fff" />
+                </div>
+                <div>
+                  <strong style={{ fontSize: 14 }}>Clima Ubuntu</strong>
+                  <div style={{ fontSize: 11.5, color: '#22C55E' }}>Previsão do tempo em tempo real para qualquer cidade</div>
+                </div>
+              </div>
+              <button type="button" className="yaru-btn" onClick={() => openApp('weather')}>
+                Abrir
+              </button>
+            </div>
+
+            <div
+              className="yaru-card"
+              style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                <div style={{ width: 38, height: 38, borderRadius: 10, background: 'linear-gradient(135deg, #4F46E5, #312E81)', display: 'grid', placeItems: 'center', flexShrink: 0 }}>
+                  <Clock size={20} color="#fff" />
+                </div>
+                <div>
+                  <strong style={{ fontSize: 14 }}>Relógio GNOME</strong>
+                  <div style={{ fontSize: 11.5, color: '#22C55E' }}>Fusos mundiais, cronômetro, timer e alarmes</div>
+                </div>
+              </div>
+              <button type="button" className="yaru-btn" onClick={() => openApp('clock')}>
+                Abrir
+              </button>
+            </div>
+
+            <div
+              className="yaru-card"
+              style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                <div style={{ width: 38, height: 38, borderRadius: 10, background: 'linear-gradient(135deg, #059669, #065F46)', display: 'grid', placeItems: 'center', flexShrink: 0 }}>
+                  <Camera size={20} color="#fff" />
+                </div>
+                <div>
+                  <strong style={{ fontSize: 14 }}>Câmera & Gravador de Voz</strong>
+                  <div style={{ fontSize: 11.5, color: '#22C55E' }}>Capture fotos e áudios direto no /home/ubuntu</div>
+                </div>
+              </div>
+              <button type="button" className="yaru-btn" onClick={() => openApp('camera')}>
+                Abrir
+              </button>
+            </div>
+
+            <div
+              className="yaru-card"
+              style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                <div style={{ width: 38, height: 38, borderRadius: 10, background: 'linear-gradient(135deg, #7C3AED, #4C1D95)', display: 'grid', placeItems: 'center', flexShrink: 0 }}>
+                  <Wrench size={20} color="#fff" />
+                </div>
+                <div>
+                  <strong style={{ fontSize: 14 }}>DevTools Linux</strong>
+                  <div style={{ fontSize: 11.5, color: '#22C55E' }}>Base64, SHA-256, JSON, JWT, Regex e calculadora chmod</div>
+                </div>
+              </div>
+              <button type="button" className="yaru-btn" onClick={() => openApp('devtools')}>
                 Abrir
               </button>
             </div>

@@ -1,18 +1,33 @@
 import {
+  chmodNode,
+  chownNode,
   copyOrMoveNode,
+  emptyTrash,
   findNodes,
   getNode,
+  getNodeSizeBytes,
   getVfsStats,
   ISO_DATA,
   listDir,
+  listTrash,
   mkdir,
+  moveToTrash,
   normalizePath,
   readFile,
   removeNode,
+  restoreFromTrash,
   treeFormat,
   writeFile,
   type VfsNode,
 } from './vfs';
+import {
+  appendJournal,
+  getDmesgOutput,
+  runCrontab,
+  runJournalctl,
+  runSystemctl,
+  runUfw,
+} from './systemServices';
 import { runJavaScript, runPython, runSqlLocal } from './codeRunner';
 import { runGitCommand } from './gitEngine';
 import { LANGUAGE_CATALOG } from './remoteCompiler';
@@ -158,12 +173,13 @@ function runSingleCommand(
     case 'help':
       outLines.push(
         'Ubuntu 26.04.1 LTS ("Resolute Raccoon") Mobile — Comandos disponíveis:',
-        '  Navegação & Arquivos: pwd, ls [-la], cd, mkdir [-p], touch, cat, head, tail, wc, rm [-r], cp, mv, tree, find, grep',
-        '  Sistema & ISO Real  : neofetch, uname [-a], lsb_release, whoami, id, hostname, date, uptime, free, df, ps, env, history',
+        '  Navegação & Arquivos: pwd, ls [-la], cd, mkdir [-p], touch, cat, head, tail, wc, rm [-r], cp, mv, du [-sh], tree, find, grep, trash',
+        '  Permissões & Texto  : sudo, su, chmod, chown, useradd, which, base64 [-d], sort [-r], uniq, rev, sed',
+        '  Sistema & Serviços  : systemctl, journalctl, ufw, crontab, dmesg, htop, neofetch, uname [-a], lsb_release, whoami, id, free, df, ps, env',
         '  Pacotes (1829 reais): dpkg -l [filtro], apt search <nome>, apt show <nome>, apt install <nome|code>, apt list',
         '  25+ Linguagens      : python3 [--real], node, ts-node, gcc, g++, javac, java, rustc, go, mcs, php, ruby, lua, swift, zig, perl, sqlite3, bash, langs',
         '  Git, Web & Arquivos : git (init, clone, status, add, commit, log, diff, branch, checkout), zip, unzip, curl <url>, ssh <user@host>',
-        '  Apps & Sistema      : firefox, docs, gallery, media, paint, postman/rest, remotepc, code, nautilus, ubuntu-installer, clear, reboot',
+        '  Apps & Sistema      : firefox, docs, gallery, media, paint, postman/rest, remotepc, services, clock, weather, camera, devtools, code, nautilus, clear, reboot',
       );
       break;
 
@@ -872,6 +888,304 @@ function runSingleCommand(
       outLines.push('Abrindo Controlador de Notebook Remoto...');
       break;
 
+    case 'htop':
+      effects.push({ type: 'openApp', appId: 'monitor' });
+      outLines.push('Abrindo Monitor do Sistema (htop)...');
+      break;
+
+    case 'systemd-ui':
+    case 'services':
+      effects.push({ type: 'openApp', appId: 'systemd' });
+      outLines.push('Abrindo Serviços & Firewall (systemd/ufw)...');
+      break;
+
+    case 'clock':
+    case 'gnome-clocks':
+      effects.push({ type: 'openApp', appId: 'clock' });
+      outLines.push('Abrindo Relógio GNOME...');
+      break;
+
+    case 'weather':
+    case 'clima':
+      effects.push({ type: 'openApp', appId: 'weather' });
+      outLines.push('Abrindo Clima Ubuntu...');
+      break;
+
+    case 'camera':
+    case 'cheese':
+      effects.push({ type: 'openApp', appId: 'camera' });
+      outLines.push('Abrindo Câmera & Gravador de Voz...');
+      break;
+
+    case 'devtools':
+      effects.push({ type: 'openApp', appId: 'devtools' });
+      outLines.push('Abrindo DevTools Linux...');
+      break;
+
+    case 'sudo': {
+      if (rest.length === 0) {
+        outLines.push('uso: sudo <comando> (ex: sudo apt install htop, sudo ufw status)');
+      } else if (rest[0] === '-i' || rest[0] === '-s') {
+        appendJournal('sudo', `${state.userName} : TTY=pts/0 ; PWD=${cwd} ; USER=root ; COMMAND=/bin/bash`);
+        outLines.push(`Sessão administrativa validada para '${state.userName}' (use 'sudo <comando>' diretamente).`);
+      } else {
+        const subLine = rest.join(' ');
+        appendJournal('sudo', `${state.userName} : TTY=pts/0 ; PWD=${cwd} ; USER=root ; COMMAND=${subLine}`);
+        const subRes = runSingleCommand(subLine, stdin, { ...state, vfs, cwd, installedExtra }, effects, depth + 1);
+        vfs = subRes.vfs;
+        cwd = subRes.cwd;
+        installedExtra = subRes.installedExtra;
+        if (subRes.output) outLines.push(subRes.output);
+      }
+      break;
+    }
+
+    case 'su':
+      outLines.push(`su: sessão atual continua como '${state.userName}'. Para elevar comandos individuais use: sudo <comando>`);
+      break;
+
+    case 'chmod': {
+      const modeArg = rest[0];
+      const fileArg = rest[1];
+      if (!modeArg || !fileArg) {
+        outLines.push('uso: chmod <modo|755|+x> <arquivo_ou_pasta>');
+      } else {
+        try {
+          const target = normalizePath(fileArg, cwd);
+          vfs = chmodNode(vfs, target, modeArg);
+          const updated = getNode(vfs, target);
+          outLines.push(`Permissões de '${target}' alteradas para ${updated?.permissions || modeArg}.`);
+        } catch (err) {
+          outLines.push(err instanceof Error ? err.message : String(err));
+        }
+      }
+      break;
+    }
+
+    case 'chown': {
+      const ownerArg = rest[0];
+      const fileArg = rest[1];
+      if (!ownerArg || !fileArg) {
+        outLines.push('uso: chown <usuario> <arquivo_ou_pasta>');
+      } else {
+        try {
+          const target = normalizePath(fileArg, cwd);
+          vfs = chownNode(vfs, target, ownerArg);
+          outLines.push(`Proprietário de '${target}' alterado para ${ownerArg.split(':')[0]}.`);
+        } catch (err) {
+          outLines.push(err instanceof Error ? err.message : String(err));
+        }
+      }
+      break;
+    }
+
+    case 'useradd': {
+      const newUser = rest.find((a) => !a.startsWith('-'));
+      if (!newUser || !/^[a-z_][a-z0-9_-]*$/i.test(newUser)) {
+        outLines.push('uso: useradd <nome_usuario>');
+      } else {
+        const passwd = readFile(vfs, '/etc/passwd') || '';
+        if (passwd.split('\n').some((l) => l.startsWith(`${newUser}:`))) {
+          outLines.push(`useradd: usuário '${newUser}' já existe.`);
+        } else {
+          const uid = 1001 + passwd.split('\n').filter(Boolean).length;
+          vfs = mkdir(vfs, `/home/${newUser}`, true);
+          vfs = chownNode(vfs, `/home/${newUser}`, newUser);
+          vfs = writeFile(
+            vfs,
+            '/etc/passwd',
+            `${newUser}:x:${uid}:${uid}:${newUser}:/home/${newUser}:/bin/bash\n`,
+            true,
+          );
+          appendJournal('useradd', `new user: name=${newUser}, UID=${uid}, home=/home/${newUser}`);
+          outLines.push(`Usuário '${newUser}' criado (UID ${uid}, pasta /home/${newUser}).`);
+        }
+      }
+      break;
+    }
+
+    case 'du': {
+      const flags = rest.filter((a) => a.startsWith('-')).join('');
+      const summaryOnly = flags.includes('s');
+      const human = flags.includes('h');
+      const targetArg = rest.find((a) => !a.startsWith('-')) || '.';
+      const target = normalizePath(targetArg, cwd);
+      const node = getNode(vfs, target);
+      if (!node) {
+        outLines.push(`du: impossível acessar '${targetArg}': Arquivo ou diretório inexistente`);
+      } else {
+        const fmtSize = (b: number) =>
+          human
+            ? b >= 1024 * 1024
+              ? `${(b / (1024 * 1024)).toFixed(1)}M`
+              : `${Math.max(1, Math.ceil(b / 1024))}K`
+            : `${Math.max(1, Math.ceil(b / 1024))}`;
+        if (summaryOnly || node.type === 'file') {
+          outLines.push(`${fmtSize(getNodeSizeBytes(vfs, target))}\t${target}`);
+        } else {
+          for (const child of listDir(vfs, target)) {
+            const cPath = target === '/' ? `/${child.name}` : `${target}/${child.name}`;
+            outLines.push(`${fmtSize(getNodeSizeBytes(vfs, cPath))}\t${cPath}`);
+          }
+          outLines.push(`${fmtSize(getNodeSizeBytes(vfs, target))}\t${target}`);
+        }
+      }
+      break;
+    }
+
+    case 'which': {
+      const targetCmd = rest[0];
+      if (!targetCmd) {
+        outLines.push('uso: which <comando>');
+      } else {
+        const binSet = new Set(['bash', 'sh', 'ls', 'cd', 'pwd', 'cat', 'mkdir', 'rm', 'cp', 'mv', 'chmod', 'chown', 'grep', 'echo']);
+        const usrBinSet = new Set([
+          'python3', 'node', 'ts-node', 'gcc', 'g++', 'rustc', 'go', 'javac', 'java',
+          'php', 'ruby', 'lua', 'swift', 'zig', 'perl', 'sqlite3', 'git', 'curl',
+          'zip', 'unzip', 'apt', 'dpkg', 'sudo', 'systemctl', 'journalctl', 'ufw',
+          'crontab', 'base64', 'sort', 'uniq', 'rev', 'sed', 'du', 'which', 'code', 'firefox',
+        ]);
+        if (binSet.has(targetCmd)) outLines.push(`/bin/${targetCmd}`);
+        else if (usrBinSet.has(targetCmd)) outLines.push(`/usr/bin/${targetCmd}`);
+        else outLines.push(`${targetCmd} not found`);
+      }
+      break;
+    }
+
+    case 'base64':
+    case 'sort':
+    case 'uniq':
+    case 'rev':
+    case 'sed': {
+      const readPipeOrFile = (fileArg?: string): { ok: true; text: string } | { ok: false; err: string } => {
+        if (fileArg) {
+          const abs = normalizePath(fileArg, cwd);
+          const content = readFile(vfs, abs);
+          if (content === null) return { ok: false, err: `${cmd}: ${fileArg}: Arquivo não encontrado` };
+          return { ok: true, text: content };
+        }
+        return { ok: true, text: stdin };
+      };
+
+      if (cmd === 'base64') {
+        const decode = rest.includes('-d') || rest.includes('--decode');
+        const fileArg = rest.find((a) => !a.startsWith('-'));
+        const src = readPipeOrFile(fileArg);
+        if (!src.ok) {
+          outLines.push(src.err);
+        } else {
+          try {
+            if (decode) {
+              const bin = atob(src.text.trim());
+              const bytes = Uint8Array.from(bin, (c) => c.charCodeAt(0));
+              outLines.push(new TextDecoder().decode(bytes));
+            } else {
+              const bytes = new TextEncoder().encode(src.text);
+              let bin = '';
+              bytes.forEach((b) => { bin += String.fromCharCode(b); });
+              outLines.push(btoa(bin));
+            }
+          } catch {
+            outLines.push('base64: entrada inválida');
+          }
+        }
+      } else if (cmd === 'sort') {
+        const reverse = rest.includes('-r');
+        const fileArg = rest.find((a) => !a.startsWith('-'));
+        const src = readPipeOrFile(fileArg);
+        if (!src.ok) outLines.push(src.err);
+        else {
+          const lines = src.text.replace(/\n$/, '').split('\n').filter((l, _i, arr) => !(arr.length === 1 && l === ''));
+          lines.sort((a, b) => (reverse ? b.localeCompare(a) : a.localeCompare(b)));
+          outLines.push(...lines);
+        }
+      } else if (cmd === 'uniq') {
+        const fileArg = rest.find((a) => !a.startsWith('-'));
+        const src = readPipeOrFile(fileArg);
+        if (!src.ok) outLines.push(src.err);
+        else {
+          const lines = src.text.replace(/\n$/, '').split('\n');
+          const dedup: string[] = [];
+          for (const l of lines) {
+            if (dedup.length === 0 || dedup[dedup.length - 1] !== l) dedup.push(l);
+          }
+          outLines.push(...dedup);
+        }
+      } else if (cmd === 'rev') {
+        const fileArg = rest.find((a) => !a.startsWith('-'));
+        const src = readPipeOrFile(fileArg);
+        if (!src.ok) outLines.push(src.err);
+        else {
+          src.text.replace(/\n$/, '').split('\n').forEach((l) => outLines.push(l.split('').reverse().join('')));
+        }
+      } else {
+        const expr = rest[0] || '';
+        const fileArg = rest[1];
+        const m = expr.match(/^s(.)(.*?)\1(.*?)\1([gi]*)$/);
+        if (!m) {
+          outLines.push("uso: sed 's/busca/substituicao/g' [arquivo]");
+        } else {
+          const src = readPipeOrFile(fileArg);
+          if (!src.ok) outLines.push(src.err);
+          else {
+            try {
+              const rx = new RegExp(m[2], m[4]);
+              outLines.push(src.text.replace(rx, m[3]));
+            } catch {
+              outLines.push('sed: expressão regular inválida');
+            }
+          }
+        }
+      }
+      break;
+    }
+
+    case 'systemctl':
+      outLines.push(runSystemctl(rest));
+      break;
+
+    case 'journalctl':
+      outLines.push(runJournalctl(rest));
+      break;
+
+    case 'ufw':
+      outLines.push(runUfw(rest));
+      break;
+
+    case 'crontab':
+      outLines.push(runCrontab(rest));
+      break;
+
+    case 'dmesg':
+      outLines.push(getDmesgOutput(state.uptimeSec));
+      break;
+
+    case 'trash': {
+      const sub = (rest[0] || 'list').toLowerCase();
+      try {
+        if (sub === 'list') {
+          const items = listTrash(vfs);
+          if (items.length === 0) outLines.push('Lixeira vazia.');
+          else items.forEach((t) => outLines.push(`${t.trashName}  (origem: ${t.originalPath})`));
+        } else if (sub === 'empty') {
+          vfs = emptyTrash(vfs);
+          outLines.push('Lixeira esvaziada permanentemente.');
+        } else if (sub === 'restore' && rest[1]) {
+          const r = restoreFromTrash(vfs, rest[1]);
+          vfs = r.vfs;
+          outLines.push(`Restaurado para: ${r.restoredPath}`);
+        } else {
+          const target = normalizePath(rest[0], cwd);
+          const m = moveToTrash(vfs, target);
+          vfs = m.vfs;
+          outLines.push(`Movido para a Lixeira: ${m.record.originalPath}`);
+        }
+      } catch (err) {
+        outLines.push(err instanceof Error ? err.message : String(err));
+      }
+      break;
+    }
+
     case 'reboot':
     case 'poweroff':
       effects.push({ type: 'reboot' });
@@ -975,11 +1289,15 @@ export function getAutocompleteSuggestions(
   const last = tokens[tokens.length - 1] || '';
   if (tokens.length <= 1 && !last.includes('/') && !last.startsWith('.')) {
     const builtins = [
-      'ls', 'cd', 'pwd', 'cat', 'mkdir', 'touch', 'rm', 'cp', 'mv', 'tree',
+      'ls', 'cd', 'pwd', 'cat', 'mkdir', 'touch', 'rm', 'cp', 'mv', 'du', 'tree',
       'find', 'grep', 'echo', 'uname', 'lsb_release', 'neofetch', 'dpkg',
-      'apt', 'python3', 'node', 'ts-node', 'gcc', 'g++', 'rustc', 'go',
+      'apt', 'sudo', 'su', 'chmod', 'chown', 'useradd', 'which', 'base64', 'sort', 'uniq', 'rev', 'sed',
+      'systemctl', 'journalctl', 'ufw', 'crontab', 'dmesg', 'trash', 'htop',
+      'python3', 'node', 'ts-node', 'gcc', 'g++', 'rustc', 'go',
       'javac', 'java', 'php', 'ruby', 'lua', 'swift', 'zig', 'perl',
-      'sqlite3', 'bash', 'langs', 'git', 'zip', 'unzip', 'curl', 'ssh', 'remotepc', 'firefox', 'docs', 'gallery', 'media', 'paint', 'rest', 'code', 'nautilus', 'ubuntu-installer', 'clear', 'help', 'reboot',
+      'sqlite3', 'bash', 'langs', 'git', 'zip', 'unzip', 'curl', 'ssh', 'remotepc',
+      'firefox', 'docs', 'gallery', 'media', 'paint', 'rest', 'services', 'clock', 'weather', 'camera', 'devtools',
+      'code', 'nautilus', 'ubuntu-installer', 'clear', 'help', 'reboot',
     ];
     return builtins.filter((b) => b.startsWith(last));
   }

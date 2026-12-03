@@ -1,10 +1,11 @@
-import { Activity, Cpu, HardDrive, X } from 'lucide-react';
+import { Activity, Cpu, HardDrive, Shield, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
+import { loadSystemServices } from '../os/systemServices';
 import { useUbuntu } from '../os/useUbuntuStore';
-import { getVfsStats, ISO_DATA } from '../os/vfs';
+import { getNodeSizeBytes, getVfsStats, ISO_DATA, TRASH_FILES_DIR } from '../os/vfs';
 
 export function MonitorApp() {
-  const { windows, closeWindow, vfs, uptimeSec, installedExtra } = useUbuntu();
+  const { windows, closeWindow, vfs, uptimeSec, installedExtra, openApp } = useUbuntu();
   const [cpuHistory, setCpuHistory] = useState<number[]>(() =>
     Array.from({ length: 24 }, () => 12 + Math.round(Math.random() * 14)),
   );
@@ -23,6 +24,16 @@ export function MonitorApp() {
   }, [windows.length]);
 
   const stats = getVfsStats(vfs);
+  const sysState = loadSystemServices();
+  const activeSvcs = sysState.services.filter((s) => s.status === 'active').length;
+  const folderSizes = [
+    { label: 'Projetos', bytes: getNodeSizeBytes(vfs, '/home/ubuntu/Projetos'), color: '#38BDF8' },
+    { label: 'Documentos', bytes: getNodeSizeBytes(vfs, '/home/ubuntu/Documentos'), color: '#22C55E' },
+    { label: 'Imagens', bytes: getNodeSizeBytes(vfs, '/home/ubuntu/Imagens'), color: '#A855F7' },
+    { label: 'Downloads', bytes: getNodeSizeBytes(vfs, '/home/ubuntu/Downloads'), color: '#F59E0B' },
+    { label: 'Lixeira', bytes: getNodeSizeBytes(vfs, TRASH_FILES_DIR), color: '#EF4444' },
+  ];
+  const maxFolderBytes = Math.max(1, ...folderSizes.map((f) => f.bytes));
   const curCpu = cpuHistory[cpuHistory.length - 1] ?? 15;
   const pts = cpuHistory
     .map((v, idx) => `${(idx / (cpuHistory.length - 1)) * 300},${70 - (v / 100) * 62}`)
@@ -69,6 +80,50 @@ export function MonitorApp() {
           <div>SquashFS inodes: {ISO_DATA.squashfsInodes.toLocaleString('pt-BR')} • Pacotes: {ISO_DATA.totalPackages + installedExtra.length}</div>
           <div>Uptime sessão: {Math.floor(uptimeSec / 60)}m {uptimeSec % 60}s</div>
         </div>
+      </div>
+
+      <div className="yaru-card" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+          <strong style={{ fontSize: 13.5 }}>Uso de Disco por Pasta (`/home/ubuntu`)</strong>
+          <span className="mono" style={{ fontSize: 11.5, color: 'var(--yaru-text-dim)' }}>
+            {(stats.bytes / 1024).toFixed(1)} KB total
+          </span>
+        </div>
+        {folderSizes.map((f) => {
+          const pct = Math.max(4, Math.round((f.bytes / maxFolderBytes) * 100));
+          return (
+            <div key={f.label} style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12 }}>
+                <span>{f.label}</span>
+                <span className="mono">
+                  {f.bytes >= 1024 * 1024
+                    ? `${(f.bytes / (1024 * 1024)).toFixed(2)} MB`
+                    : `${(f.bytes / 1024).toFixed(1)} KB`}
+                </span>
+              </div>
+              <div style={{ height: 6, borderRadius: 999, background: 'rgba(255,255,255,0.08)', overflow: 'hidden' }}>
+                <div style={{ width: `${pct}%`, height: '100%', background: f.color }} />
+              </div>
+            </div>
+          );
+        })}
+      </div>
+
+      <div
+        className="yaru-card"
+        style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}
+      >
+        <div>
+          <strong style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 13.5 }}>
+            <Shield size={15} color="var(--yaru-accent)" /> Serviços systemd & UFW
+          </strong>
+          <div style={{ fontSize: 12, color: 'var(--yaru-text-dim)', marginTop: 2 }}>
+            {activeSvcs}/{sysState.services.length} serviços ativos • Firewall {sysState.ufwEnabled ? 'Ativo' : 'Desativado'}
+          </div>
+        </div>
+        <button type="button" className="yaru-btn primary" style={{ fontSize: 12 }} onClick={() => openApp('systemd')}>
+          Gerenciar
+        </button>
       </div>
 
       <div className="yaru-card">

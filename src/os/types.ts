@@ -47,7 +47,12 @@ export type AppId =
   | 'settings'
   | 'software'
   | 'calculator'
-  | 'notes';
+  | 'notes'
+  | 'systemd'
+  | 'clock'
+  | 'weather'
+  | 'camera'
+  | 'devtools';
 
 export interface OpenAppWindow {
   id: string;
