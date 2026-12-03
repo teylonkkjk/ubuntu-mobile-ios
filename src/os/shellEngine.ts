@@ -28,10 +28,11 @@ import {
   runSystemctl,
   runUfw,
 } from './systemServices';
+import { APP_STORE_CATALOG, findCatalogApp, normalizeAppUrl } from './appStoreCatalog';
 import { runJavaScript, runPython, runSqlLocal } from './codeRunner';
 import { runGitCommand } from './gitEngine';
 import { LANGUAGE_CATALOG } from './remoteCompiler';
-import type { AppId } from './types';
+import type { AppId, CustomAppCategory } from './types';
 import { zipVfsPath } from './zipEngine';
 
 export interface ShellContext {
@@ -51,6 +52,17 @@ export type ShellSideEffect =
   | { type: 'gitClone'; url: string; destDir: string }
   | { type: 'httpCurl'; url: string }
   | { type: 'unzipFile'; zipPath: string; destDir: string }
+  | {
+      type: 'installCustomApp';
+      name: string;
+      target: string;
+      description: string;
+      category: CustomAppCategory;
+      emoji: string;
+      color: string;
+      openMode: 'native' | 'embed';
+    }
+  | { type: 'uninstallCustomApp'; idOrName: string }
   | { type: 'reboot' }
   | { type: 'lock' };
 
@@ -177,9 +189,10 @@ function runSingleCommand(
         '  Permissões & Texto  : sudo, su, chmod, chown, useradd, which, base64 [-d], sort [-r], uniq, rev, sed',
         '  Sistema & Serviços  : systemctl, journalctl, ufw, crontab, dmesg, htop, neofetch, uname [-a], lsb_release, whoami, id, free, df, ps, env',
         '  Pacotes (1829 reais): dpkg -l [filtro], apt search <nome>, apt show <nome>, apt install <nome|code>, apt list',
+        '  Instalar Qualquer App: snap find [filtro], snap install <app|url>, snap remove <app>, install-app <Nome> <URL>',
         '  25+ Linguagens      : python3 [--real], node, ts-node, gcc, g++, javac, java, rustc, go, mcs, php, ruby, lua, swift, zig, perl, sqlite3, bash, langs',
         '  Git, Web & Arquivos : git (init, clone, status, add, commit, log, diff, branch, checkout), zip, unzip, curl <url>, ssh <user@host>',
-        '  Apps & Sistema      : firefox, docs, gallery, media, paint, postman/rest, remotepc, services, clock, weather, camera, devtools, code, nautilus, clear, reboot',
+        '  Apps & Sistema      : chromium/chrome/firefox, docs, gallery, media, paint, postman/rest, remotepc, services, clock, weather, camera, devtools, code, nautilus, clear, reboot',
       );
       break;
 
@@ -766,6 +779,10 @@ function runSingleCommand(
       break;
     }
 
+    case 'chromium':
+    case 'chrome':
+    case 'brave':
+    case 'browser':
     case 'firefox': {
       const rawArg = rest[0];
       const target = rawArg
@@ -774,7 +791,82 @@ function runSingleCommand(
           : normalizePath(rawArg, cwd)
         : undefined;
       effects.push({ type: 'openApp', appId: 'firefox', filePath: target });
-      outLines.push(`Abrindo Mozilla Firefox${target ? ` em ${target}` : ''}...`);
+      outLines.push(`Abrindo Chromium Ubuntu${target ? ` em ${target}` : ''}...`);
+      break;
+    }
+
+    case 'snap': {
+      const sub = (rest[0] || 'find').toLowerCase();
+      if (sub === 'find' || sub === 'list') {
+        const q = (rest[1] || '').toLowerCase();
+        const matches = APP_STORE_CATALOG.filter(
+          (a) => !q || a.slug.includes(q) || a.name.toLowerCase().includes(q),
+        );
+        if (matches.length === 0) {
+          outLines.push(`Nenhum app encontrado para '${q}'. Use: install-app <Nome> <URL>`);
+        } else {
+          outLines.push(`Apps disponíveis (${matches.length}) — instale com 'snap install <slug>':`);
+          matches.slice(0, 20).forEach((m) => {
+            outLines.push(`  ${m.slug.padEnd(15)} ${m.name.padEnd(16)} (${m.target})`);
+          });
+        }
+      } else if (sub === 'install' && rest[1]) {
+        const spec = findCatalogApp(rest[1]);
+        if (spec) {
+          effects.push({
+            type: 'installCustomApp',
+            name: spec.name,
+            target: spec.target,
+            description: spec.description,
+            category: spec.category,
+            emoji: spec.emoji,
+            color: spec.color,
+            openMode: spec.openMode || 'native',
+          });
+          outLines.push(`snap: instalando ${spec.name} (${spec.target}) no Desktop Ubuntu...`);
+        } else {
+          const url = normalizeAppUrl(rest[1]);
+          const hostName = url.replace(/^https?:\/\//i, '').split('/')[0] || rest[1];
+          effects.push({
+            type: 'installCustomApp',
+            name: hostName,
+            target: url,
+            description: url,
+            category: 'tools',
+            emoji: '🌐',
+            color: 'linear-gradient(135deg, #2563EB, #06B6D4)',
+            openMode: 'native',
+          });
+          outLines.push(`snap: instalando '${hostName}' (${url}) no Desktop Ubuntu...`);
+        }
+      } else if (sub === 'remove' && rest[1]) {
+        effects.push({ type: 'uninstallCustomApp', idOrName: rest.slice(1).join(' ') });
+        outLines.push(`snap: removendo '${rest.slice(1).join(' ')}'...`);
+      } else {
+        outLines.push('uso: snap find [busca] | snap install <slug|url> | snap remove <nome>');
+      }
+      break;
+    }
+
+    case 'install-app': {
+      const appName = rest[0];
+      const rawUrl = rest[1];
+      if (!appName || !rawUrl) {
+        outLines.push('uso: install-app <Nome> <URL> (ex: install-app YouTube https://m.youtube.com)');
+      } else {
+        const target = normalizeAppUrl(rawUrl);
+        effects.push({
+          type: 'installCustomApp',
+          name: appName,
+          target,
+          description: target,
+          category: 'tools',
+          emoji: '🚀',
+          color: 'linear-gradient(135deg, #2563EB, #06B6D4)',
+          openMode: 'native',
+        });
+        outLines.push(`App '${appName}' (${target}) instalado na Área de Trabalho!`);
+      }
       break;
     }
 
@@ -1296,7 +1388,8 @@ export function getAutocompleteSuggestions(
       'python3', 'node', 'ts-node', 'gcc', 'g++', 'rustc', 'go',
       'javac', 'java', 'php', 'ruby', 'lua', 'swift', 'zig', 'perl',
       'sqlite3', 'bash', 'langs', 'git', 'zip', 'unzip', 'curl', 'ssh', 'remotepc',
-      'firefox', 'docs', 'gallery', 'media', 'paint', 'rest', 'services', 'clock', 'weather', 'camera', 'devtools',
+      'firefox', 'chromium', 'chrome', 'brave', 'browser', 'snap', 'install-app',
+      'docs', 'gallery', 'media', 'paint', 'rest', 'services', 'clock', 'weather', 'camera', 'devtools',
       'code', 'nautilus', 'ubuntu-installer', 'clear', 'help', 'reboot',
     ];
     return builtins.filter((b) => b.startsWith(last));

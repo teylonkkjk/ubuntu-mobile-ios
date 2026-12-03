@@ -7,13 +7,15 @@ import React, {
   useRef,
   useState,
 } from 'react';
-import type { AppId, OpenAppWindow, UbuntuSettings } from './types';
+import type { AppId, CustomInstalledApp, OpenAppWindow, UbuntuSettings } from './types';
+import { openUrlNative } from './nativeBrowser';
 import { createInitialVfs, ISO_DATA, type VfsNode } from './vfs';
 import { loadVfsFromIndexedDb, saveVfsToIndexedDb } from './vfsStorage';
 
 const VFS_KEY = 'ubuntu_mobile_vfs_v1';
 const SETTINGS_KEY = 'ubuntu_mobile_settings_v1';
 const EXTRA_PKGS_KEY = 'ubuntu_mobile_extra_pkgs_v1';
+const CUSTOM_APPS_KEY = 'ubuntu_custom_apps_v1';
 
 export type PowerStage = 'grub' | 'booting' | 'locked' | 'desktop';
 export type BootTarget = 'desktop' | 'terminal' | 'installer';
@@ -32,7 +34,7 @@ export const YARU_ACCENTS = [
 ];
 
 const APP_TITLES: Record<AppId, string> = {
-  firefox: 'Firefox',
+  firefox: 'Chromium',
   installer: 'Instalar Ubuntu 26.04',
   docs: 'LibreOffice Docs',
   gallery: 'Galeria',
@@ -55,6 +57,7 @@ const APP_TITLES: Record<AppId, string> = {
   weather: 'Clima',
   camera: 'Câmera & Áudio',
   devtools: 'DevTools Linux',
+  webapp: 'Aplicativo Web',
 };
 
 const DEFAULT_SETTINGS: UbuntuSettings = {
@@ -110,6 +113,13 @@ interface UbuntuContextValue {
   terminalOpenCount: number;
   toast: string | null;
   showToast: (msg: string) => void;
+  customApps: CustomInstalledApp[];
+  installCustomApp: (
+    spec: Omit<CustomInstalledApp, 'id' | 'installedAt'> & { id?: string },
+  ) => CustomInstalledApp;
+  uninstallCustomApp: (idOrName: string) => void;
+  togglePinCustomApp: (id: string) => void;
+  launchCustomApp: (app: CustomInstalledApp) => void;
 }
 
 const UbuntuContext = createContext<UbuntuContextValue | null>(null);
@@ -147,6 +157,19 @@ function loadExtraPkgs(): string[] {
   return [];
 }
 
+function loadCustomApps(): CustomInstalledApp[] {
+  try {
+    const raw = localStorage.getItem(CUSTOM_APPS_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as CustomInstalledApp[];
+      if (Array.isArray(parsed)) return parsed;
+    }
+  } catch {
+    // ignora
+  }
+  return [];
+}
+
 export function UbuntuProvider({ children }: { children: React.ReactNode }) {
   const [settings, setSettings] = useState<UbuntuSettings>(loadSettings);
   const [stage, setStage] = useState<PowerStage>(() =>
@@ -156,6 +179,7 @@ export function UbuntuProvider({ children }: { children: React.ReactNode }) {
   const [vfs, setVfs] = useState<VfsNode>(loadVfs);
   const [cwd, setCwd] = useState<string>('/home/ubuntu');
   const [installedExtra, setInstalledExtra] = useState<string[]>(loadExtraPkgs);
+  const [customApps, setCustomApps] = useState<CustomInstalledApp[]>(loadCustomApps);
   const [windows, setWindows] = useState<OpenAppWindow[]>([]);
   const [activeWindowId, setActiveWindowId] = useState<string | null>(null);
   const [splitWindowId, setSplitWindowId] = useState<string | null>(null);
@@ -224,6 +248,12 @@ export function UbuntuProvider({ children }: { children: React.ReactNode }) {
       localStorage.setItem(EXTRA_PKGS_KEY, JSON.stringify(installedExtra));
     } catch {}
   }, [installedExtra]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(CUSTOM_APPS_KEY, JSON.stringify(customApps));
+    } catch {}
+  }, [customApps]);
 
   const updateSettings = useCallback((next: Partial<UbuntuSettings>) => {
     setSettings((prev) => ({ ...prev, ...next }));
@@ -328,6 +358,69 @@ export function UbuntuProvider({ children }: { children: React.ReactNode }) {
     });
   }, []);
 
+  const installCustomApp = useCallback(
+    (spec: Omit<CustomInstalledApp, 'id' | 'installedAt'> & { id?: string }): CustomInstalledApp => {
+      const slugBase = spec.name
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-|-$/g, '') || 'app';
+      const created: CustomInstalledApp = {
+        ...spec,
+        id: spec.id || `app_${slugBase}_${Date.now().toString(36)}`,
+        installedAt: Date.now(),
+      };
+      setCustomApps((prev) => {
+        const filtered = prev.filter(
+          (a) =>
+            a.id !== created.id &&
+            a.target.toLowerCase() !== created.target.toLowerCase(),
+        );
+        return [created, ...filtered];
+      });
+      showToast(`${created.emoji} ${created.name} instalado no Ubuntu!`);
+      return created;
+    },
+    [showToast],
+  );
+
+  const uninstallCustomApp = useCallback(
+    (idOrName: string) => {
+      const q = idOrName.trim().toLowerCase();
+      setCustomApps((prev) => {
+        const removed = prev.find(
+          (a) => a.id.toLowerCase() === q || a.name.toLowerCase() === q,
+        );
+        if (removed) {
+          setWindows((ws) => ws.filter((w) => !(w.appId === 'webapp' && w.filePath === removed.id)));
+          showToast(`${removed.name} removido.`);
+        }
+        return prev.filter((a) => a.id.toLowerCase() !== q && a.name.toLowerCase() !== q);
+      });
+    },
+    [showToast],
+  );
+
+  const togglePinCustomApp = useCallback((id: string) => {
+    setCustomApps((prev) =>
+      prev.map((a) => (a.id === id ? { ...a, pinnedToDock: !a.pinnedToDock } : a)),
+    );
+  }, []);
+
+  const launchCustomApp = useCallback(
+    (app: CustomInstalledApp) => {
+      setOverviewOpen(false);
+      setDrawerOpen(false);
+      setQuickSettingsOpen(false);
+      if (app.kind === 'url' && app.openMode === 'native') {
+        void openUrlNative(app.target);
+        showToast(`Abrindo ${app.name}...`);
+        return;
+      }
+      openApp('webapp', app.id);
+    },
+    [openApp, showToast],
+  );
+
   const value = useMemo<UbuntuContextValue>(
     () => ({
       stage,
@@ -366,6 +459,11 @@ export function UbuntuProvider({ children }: { children: React.ReactNode }) {
       terminalOpenCount: windows.length,
       toast,
       showToast,
+      customApps,
+      installCustomApp,
+      uninstallCustomApp,
+      togglePinCustomApp,
+      launchCustomApp,
     }),
     [
       stage,
@@ -395,6 +493,11 @@ export function UbuntuProvider({ children }: { children: React.ReactNode }) {
       uptimeSec,
       toast,
       showToast,
+      customApps,
+      installCustomApp,
+      uninstallCustomApp,
+      togglePinCustomApp,
+      launchCustomApp,
     ],
   );
 

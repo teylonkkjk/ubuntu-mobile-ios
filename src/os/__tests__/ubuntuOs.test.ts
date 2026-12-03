@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { evaluateSheetFormula } from '../../apps/DocsApp';
+import { APP_STORE_CATALOG, findCatalogApp, normalizeAppUrl } from '../appStoreCatalog';
 import { executeCodeUniversal, runCodeSource, runJavaScript, runPython, runSqlLocal } from '../codeRunner';
 import { findLanguageByPath, LANGUAGE_CATALOG } from '../remoteCompiler';
 import { executeShellLine, getAutocompleteSuggestions } from '../shellEngine';
@@ -617,5 +618,48 @@ describe('Linux permissions, Trash, systemd, UFW, journalctl and Unix utilities'
     expect(executeShellLine('camera', ctx).effects).toContainEqual({ type: 'openApp', appId: 'camera' });
     expect(executeShellLine('devtools', ctx).effects).toContainEqual({ type: 'openApp', appId: 'devtools' });
     expect(executeShellLine('htop', ctx).effects).toContainEqual({ type: 'openApp', appId: 'monitor' });
+  });
+});
+
+describe('Chromium browser & Universal Custom App Store (snap / install-app)', () => {
+  it('provides 30+ catalog apps, finds them by slug/name, and normalizes URLs/schemes', () => {
+    expect(APP_STORE_CATALOG.length).toBeGreaterThanOrEqual(30);
+    expect(findCatalogApp('youtube')?.target).toBe('https://m.youtube.com');
+    expect(findCatalogApp('ChatGPT')?.target).toBe('https://chatgpt.com');
+    expect(normalizeAppUrl('github.com')).toBe('https://github.com');
+    expect(normalizeAppUrl('whatsapp://')).toBe('whatsapp://');
+    expect(normalizeAppUrl('/home/ubuntu/Projetos/index.html')).toBe('/home/ubuntu/Projetos/index.html');
+  });
+
+  it('launches Chromium from shell and supports snap / install-app custom installs', () => {
+    const vfs = createInitialVfs();
+    const ctx = {
+      vfs,
+      cwd: '/home/ubuntu',
+      userName: 'ubuntu',
+      hostname: 'ubuntu-iphone',
+      history: [],
+      installedExtra: [] as string[],
+      uptimeSec: 120,
+    };
+
+    const chr = executeShellLine('chromium https://google.com', ctx);
+    expect(chr.effects).toContainEqual({
+      type: 'openApp',
+      appId: 'firefox',
+      filePath: 'https://google.com',
+    });
+
+    const snapFind = executeShellLine('snap find youtube', ctx);
+    expect(snapFind.output).toContain('YouTube');
+
+    const snapInstall = executeShellLine('snap install youtube', ctx);
+    expect(snapInstall.effects.some((e) => e.type === 'installCustomApp' && e.target === 'https://m.youtube.com')).toBe(true);
+
+    const customInst = executeShellLine('install-app MeuSite exemplo.com', ctx);
+    expect(customInst.effects.some((e) => e.type === 'installCustomApp' && e.name === 'MeuSite' && e.target === 'https://exemplo.com')).toBe(true);
+
+    const snapRm = executeShellLine('snap remove youtube', ctx);
+    expect(snapRm.effects).toContainEqual({ type: 'uninstallCustomApp', idOrName: 'youtube' });
   });
 });

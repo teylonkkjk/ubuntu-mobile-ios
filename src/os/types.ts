@@ -52,7 +52,24 @@ export type AppId =
   | 'clock'
   | 'weather'
   | 'camera'
-  | 'devtools';
+  | 'devtools'
+  | 'webapp';
+
+export type CustomAppCategory = 'social' | 'media' | 'ai' | 'dev' | 'tools' | 'shop' | 'local';
+
+export interface CustomInstalledApp {
+  id: string;
+  name: string;
+  description: string;
+  category: CustomAppCategory;
+  kind: 'url' | 'localHtml';
+  target: string;
+  openMode: 'native' | 'embed';
+  color: string;
+  emoji: string;
+  pinnedToDock?: boolean;
+  installedAt: number;
+}
 
 export interface OpenAppWindow {
   id: string;

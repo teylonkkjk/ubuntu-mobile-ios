@@ -5,27 +5,31 @@ import {
   Clock,
   CloudSun,
   Code2,
+  Compass,
   Cpu,
   Download,
   ExternalLink,
-  Globe,
   HardDrive,
   Image as ImageIcon,
   Monitor,
   Music,
   Package,
   Palette,
+  Pin,
   Plus,
   Search,
   Send,
   Server,
   Shield,
+  Sparkles,
   Trash2,
   Wrench,
 } from 'lucide-react';
 import { useMemo, useState } from 'react';
+import { APP_STORE_CATALOG, normalizeAppUrl } from '../os/appStoreCatalog';
+import type { CustomAppCategory } from '../os/types';
 import { useUbuntu } from '../os/useUbuntuStore';
-import { ISO_DATA } from '../os/vfs';
+import { findNodes, ISO_DATA, writeFile } from '../os/vfs';
 
 const TOOLCHAIN_PACKAGES = [
   { pkg: 'build-essential', label: 'C / C++ (GCC 13.2)' },
@@ -42,10 +46,25 @@ const TOOLCHAIN_PACKAGES = [
   { pkg: 'swift', label: 'Swift 6.0' },
 ];
 
-type StoreTab = 'featured' | 'dev' | 'system' | 'iso';
+type StoreTab = 'apps' | 'featured' | 'dev' | 'system' | 'iso';
+
+const CUSTOM_APP_COLORS = [
+  'linear-gradient(135deg, #2563EB, #06B6D4)',
+  'linear-gradient(135deg, #E95420, #77216F)',
+  'linear-gradient(135deg, #16A34A, #15803D)',
+  'linear-gradient(135deg, #DC2626, #991B1B)',
+  'linear-gradient(135deg, #9333EA, #581C87)',
+  'linear-gradient(135deg, #F59E0B, #B45309)',
+  'linear-gradient(135deg, #EC4899, #9D174D)',
+  'linear-gradient(135deg, #1E293B, #0F172A)',
+];
+
+const CUSTOM_APP_EMOJIS = ['🌐', '🚀', '💬', '▶️', '🎧', '🧠', '🛒', '🎮', '📄', '💻', '📸', '⚡'];
 
 export function SoftwareApp() {
   const {
+    vfs,
+    setVfs,
     installedExtra,
     setInstalledExtra,
     isVsCodeInstalled,
@@ -53,12 +72,44 @@ export function SoftwareApp() {
     uninstallVsCode,
     openApp,
     settings,
+    customApps,
+    installCustomApp,
+    uninstallCustomApp,
+    togglePinCustomApp,
+    launchCustomApp,
   } = useUbuntu();
   const [query, setQuery] = useState('');
   const [customPkg, setCustomPkg] = useState('');
-  const [activeTab, setActiveTab] = useState<StoreTab>('featured');
+  const [activeTab, setActiveTab] = useState<StoreTab>('apps');
   const [aptStatus, setAptStatus] = useState<string | null>(null);
   const [installingCode, setInstallingCode] = useState(false);
+
+  // Construtor Universal de Apps
+  const [catFilter, setCatFilter] = useState<'all' | CustomAppCategory>('all');
+  const [appKind, setAppKind] = useState<'url' | 'localHtml'>('url');
+  const [newAppName, setNewAppName] = useState('');
+  const [newAppTarget, setNewAppTarget] = useState('');
+  const [newAppEmoji, setNewAppEmoji] = useState('🚀');
+  const [newAppColor, setNewAppColor] = useState(CUSTOM_APP_COLORS[0]);
+  const [newAppMode, setNewAppMode] = useState<'native' | 'embed'>('native');
+
+  const localHtmlPaths = useMemo(
+    () => findNodes(vfs, '/home/ubuntu', '*.html').concat(findNodes(vfs, '/home/ubuntu', '*.htm')),
+    [vfs],
+  );
+
+  const filteredCatalog = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return APP_STORE_CATALOG.filter((item) => {
+      if (catFilter !== 'all' && item.category !== catFilter) return false;
+      if (!q) return true;
+      return (
+        item.name.toLowerCase().includes(q) ||
+        item.slug.toLowerCase().includes(q) ||
+        item.description.toLowerCase().includes(q)
+      );
+    });
+  }, [query, catFilter]);
 
   const results = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -104,11 +155,10 @@ export function SoftwareApp() {
         <input
           className="yaru-input"
           style={{ paddingLeft: 34, fontSize: 16 }}
-          placeholder={`Buscar nos ${ISO_DATA.totalPackages} pacotes reais da ISO...`}
+          placeholder={`Buscar nos ${APP_STORE_CATALOG.length} Web Apps ou ${ISO_DATA.totalPackages} pacotes ISO...`}
           value={query}
           onChange={(e) => {
             setQuery(e.target.value);
-            if (e.target.value.trim()) setActiveTab('iso');
           }}
         />
       </div>
@@ -116,6 +166,7 @@ export function SoftwareApp() {
       {/* Categorias da Central Ubuntu */}
       <div style={{ display: 'flex', gap: 6, overflowX: 'auto', flexShrink: 0 }}>
         {[
+          { id: 'apps' as const, label: `Instalar Apps (${APP_STORE_CATALOG.length}+)` },
           { id: 'featured' as const, label: 'Destaques' },
           { id: 'dev' as const, label: 'Desenvolvimento' },
           { id: 'system' as const, label: 'Internet & Sistema' },
@@ -150,6 +201,332 @@ export function SoftwareApp() {
       )}
 
       <div style={{ flex: 1, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 8 }}>
+        {/* Aba Universal: Instalar Qualquer App */}
+        {activeTab === 'apps' && (
+          <>
+            <form
+              className="yaru-card"
+              style={{
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 8,
+                border: '1px solid rgba(56,189,248,0.4)',
+                background: 'linear-gradient(135deg, rgba(37,99,235,0.16), rgba(24,24,30,0.94))',
+              }}
+              onSubmit={(e) => {
+                e.preventDefault();
+                const name = newAppName.trim();
+                const rawTarget = newAppTarget.trim();
+                if (!name || !rawTarget) return;
+                if (appKind === 'localHtml') {
+                  const path = rawTarget.startsWith('/') ? rawTarget : `/home/ubuntu/Projetos/${rawTarget.replace(/\.html?$/i, '')}.html`;
+                  if (!localHtmlPaths.includes(path)) {
+                    const starter = `<!DOCTYPE html><html><body style="font-family:sans-serif;background:#111827;color:#fff;padding:24px"><h1>${name}</h1><p>App HTML criado no Ubuntu 26.04 Mobile.</p></body></html>`;
+                    setVfs((prev) => writeFile(prev, path, starter, false));
+                  }
+                  installCustomApp({
+                    name,
+                    description: `App HTML local (${path})`,
+                    category: 'local',
+                    kind: 'localHtml',
+                    target: path,
+                    openMode: 'embed',
+                    color: newAppColor,
+                    emoji: newAppEmoji,
+                  });
+                } else {
+                  const target = normalizeAppUrl(rawTarget);
+                  installCustomApp({
+                    name,
+                    description: target,
+                    category: 'tools',
+                    kind: 'url',
+                    target,
+                    openMode: newAppMode,
+                    color: newAppColor,
+                    emoji: newAppEmoji,
+                  });
+                }
+                setNewAppName('');
+                setNewAppTarget('');
+              }}
+            >
+              <strong style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 13.5 }}>
+                <Sparkles size={15} color="#38BDF8" /> Instalar Qualquer App Personalizado
+              </strong>
+              <div style={{ display: 'flex', gap: 6 }}>
+                <button
+                  type="button"
+                  className={`yaru-btn ${appKind === 'url' ? 'primary' : ''}`}
+                  style={{ flex: 1, fontSize: 11.5, padding: '5px 8px' }}
+                  onClick={() => setAppKind('url')}
+                >
+                  Site / PWA / Esquema URL
+                </button>
+                <button
+                  type="button"
+                  className={`yaru-btn ${appKind === 'localHtml' ? 'primary' : ''}`}
+                  style={{ flex: 1, fontSize: 11.5, padding: '5px 8px' }}
+                  onClick={() => setAppKind('localHtml')}
+                >
+                  App HTML Local
+                </button>
+              </div>
+
+              <input
+                className="yaru-input"
+                style={{ fontSize: 16 }}
+                placeholder="Nome do App (ex: Meu Painel, Instagram, Jogo)"
+                value={newAppName}
+                onChange={(e) => setNewAppName(e.target.value)}
+              />
+
+              {appKind === 'url' ? (
+                <>
+                  <input
+                    className="yaru-input"
+                    style={{ fontSize: 16 }}
+                    placeholder="URL ou scheme (ex: https://globo.com ou whatsapp://)"
+                    value={newAppTarget}
+                    onChange={(e) => setNewAppTarget(e.target.value)}
+                    autoCapitalize="off"
+                    autoCorrect="off"
+                  />
+                  <select
+                    className="yaru-input"
+                    style={{ fontSize: 16 }}
+                    value={newAppMode}
+                    onChange={(e) => setNewAppMode(e.target.value as 'native' | 'embed')}
+                  >
+                    <option value="native">Motor Nativo iOS (Recomendado — abre 100% dos sites)</option>
+                    <option value="embed">Janela Interna Ubuntu (Embed)</option>
+                  </select>
+                </>
+              ) : (
+                <>
+                  <input
+                    className="yaru-input mono"
+                    style={{ fontSize: 16 }}
+                    placeholder="Caminho ou novo nome (ex: /home/ubuntu/Projetos/app.html)"
+                    value={newAppTarget}
+                    onChange={(e) => setNewAppTarget(e.target.value)}
+                    autoCapitalize="off"
+                  />
+                  {localHtmlPaths.length > 0 && (
+                    <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap' }}>
+                      {localHtmlPaths.map((fp) => (
+                        <button
+                          key={fp}
+                          type="button"
+                          className="yaru-btn mono"
+                          style={{ padding: '3px 7px', fontSize: 10.5 }}
+                          onClick={() => setNewAppTarget(fp)}
+                        >
+                          {fp.split('/').pop()}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </>
+              )}
+
+              <div style={{ display: 'flex', gap: 5, overflowX: 'auto', paddingBottom: 2 }}>
+                {CUSTOM_APP_EMOJIS.map((em) => (
+                  <button
+                    key={em}
+                    type="button"
+                    className={`yaru-btn ${newAppEmoji === em ? 'primary' : ''}`}
+                    style={{ padding: '4px 8px', fontSize: 16, flexShrink: 0 }}
+                    onClick={() => setNewAppEmoji(em)}
+                  >
+                    {em}
+                  </button>
+                ))}
+              </div>
+
+              <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                {CUSTOM_APP_COLORS.map((c) => (
+                  <button
+                    key={c}
+                    type="button"
+                    onClick={() => setNewAppColor(c)}
+                    style={{
+                      width: 24,
+                      height: 24,
+                      borderRadius: '50%',
+                      background: c,
+                      border: newAppColor === c ? '2px solid #fff' : '1px solid rgba(255,255,255,0.2)',
+                      flexShrink: 0,
+                    }}
+                  />
+                ))}
+              </div>
+
+              <button type="submit" className="yaru-btn primary">
+                <Plus size={14} /> Instalar no Desktop Ubuntu
+              </button>
+            </form>
+
+            {customApps.length > 0 && (
+              <div className="yaru-card" style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
+                <strong style={{ fontSize: 13 }}>Meus Apps Instalados ({customApps.length})</strong>
+                {customApps.map((app) => (
+                  <div
+                    key={app.id}
+                    style={{
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                      gap: 8,
+                      padding: '6px 8px',
+                      borderRadius: 10,
+                      background: 'var(--yaru-surface-elevated)',
+                    }}
+                  >
+                    <div
+                      style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0, flex: 1, cursor: 'pointer' }}
+                      onClick={() => launchCustomApp(app)}
+                    >
+                      <div style={{ width: 32, height: 32, borderRadius: 9, background: app.color, display: 'grid', placeItems: 'center', fontSize: 17, flexShrink: 0 }}>
+                        {app.emoji}
+                      </div>
+                      <div style={{ minWidth: 0 }}>
+                        <div style={{ fontSize: 13, fontWeight: 600 }}>{app.name}</div>
+                        <div className="mono" style={{ fontSize: 10.5, color: 'var(--yaru-text-dim)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                          {app.target}
+                        </div>
+                      </div>
+                    </div>
+                    <div style={{ display: 'flex', gap: 4, flexShrink: 0 }}>
+                      <button
+                        type="button"
+                        className="yaru-btn primary"
+                        style={{ padding: '4px 8px', fontSize: 11 }}
+                        onClick={() => launchCustomApp(app)}
+                      >
+                        Abrir
+                      </button>
+                      <button
+                        type="button"
+                        className={`yaru-btn ${app.pinnedToDock ? 'primary' : ''}`}
+                        style={{ padding: '4px 7px' }}
+                        onClick={() => togglePinCustomApp(app.id)}
+                        title="Fixar/Desafixar Dock"
+                      >
+                        <Pin size={12} />
+                      </button>
+                      <button
+                        type="button"
+                        className="yaru-btn"
+                        style={{ padding: '4px 7px' }}
+                        onClick={() => uninstallCustomApp(app.id)}
+                      >
+                        <Trash2 size={12} color="#EF4444" />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            <div style={{ display: 'flex', gap: 5, overflowX: 'auto', flexShrink: 0 }}>
+              {[
+                { id: 'all' as const, label: 'Todos' },
+                { id: 'social' as const, label: 'Redes & Chat' },
+                { id: 'media' as const, label: 'Vídeo & Música' },
+                { id: 'ai' as const, label: 'IA & Docs' },
+                { id: 'dev' as const, label: 'Dev & Design' },
+                { id: 'shop' as const, label: 'Compras' },
+              ].map((c) => (
+                <button
+                  key={c.id}
+                  type="button"
+                  className={`yaru-btn ${catFilter === c.id ? 'primary' : ''}`}
+                  style={{ padding: '4px 9px', fontSize: 11.5, flexShrink: 0 }}
+                  onClick={() => setCatFilter(c.id)}
+                >
+                  {c.label}
+                </button>
+              ))}
+            </div>
+
+            {filteredCatalog.map((item) => {
+              const existing = customApps.find(
+                (a) => a.target.toLowerCase() === item.target.toLowerCase(),
+              );
+              return (
+                <div
+                  key={item.slug}
+                  className="yaru-card"
+                  style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
+                    <div
+                      style={{
+                        width: 38,
+                        height: 38,
+                        borderRadius: 10,
+                        background: item.color,
+                        display: 'grid',
+                        placeItems: 'center',
+                        fontSize: 20,
+                        flexShrink: 0,
+                      }}
+                    >
+                      {item.emoji}
+                    </div>
+                    <div style={{ minWidth: 0 }}>
+                      <strong style={{ fontSize: 13.5 }}>{item.name}</strong>
+                      <div style={{ fontSize: 11.5, color: 'var(--yaru-text-dim)' }}>{item.description}</div>
+                    </div>
+                  </div>
+
+                  {existing ? (
+                    <div style={{ display: 'flex', gap: 5, flexShrink: 0 }}>
+                      <button
+                        type="button"
+                        className="yaru-btn primary"
+                        style={{ padding: '5px 9px', fontSize: 11.5 }}
+                        onClick={() => launchCustomApp(existing)}
+                      >
+                        Abrir
+                      </button>
+                      <button
+                        type="button"
+                        className="yaru-btn"
+                        style={{ padding: '5px 8px' }}
+                        onClick={() => uninstallCustomApp(existing.id)}
+                      >
+                        <Trash2 size={13} color="#EF4444" />
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      className="yaru-btn primary"
+                      style={{ flexShrink: 0, fontSize: 12 }}
+                      onClick={() =>
+                        installCustomApp({
+                          name: item.name,
+                          description: item.description,
+                          category: item.category,
+                          kind: 'url',
+                          target: item.target,
+                          openMode: item.openMode || 'native',
+                          color: item.color,
+                          emoji: item.emoji,
+                        })
+                      }
+                    >
+                      <Download size={13} /> Instalar
+                    </button>
+                  )}
+                </div>
+              );
+            })}
+          </>
+        )}
+
         {/* Card VS Code */}
         {(activeTab === 'featured' || activeTab === 'dev') && (
           <div
@@ -241,17 +618,17 @@ export function SoftwareApp() {
                     width: 38,
                     height: 38,
                     borderRadius: 10,
-                    background: 'linear-gradient(135deg, #FF7139, #E66000)',
+                    background: 'linear-gradient(135deg, #2563EB, #06B6D4)',
                     display: 'grid',
                     placeItems: 'center',
                     flexShrink: 0,
                   }}
                 >
-                  <Globe size={20} color="#fff" />
+                  <Compass size={20} color="#fff" />
                 </div>
                 <div>
-                  <strong style={{ fontSize: 14 }}>Mozilla Firefox</strong>
-                  <div style={{ fontSize: 11.5, color: '#22C55E' }}>Pré-instalado • Web & Reader iOS</div>
+                  <strong style={{ fontSize: 14 }}>Chromium Ubuntu</strong>
+                  <div style={{ fontSize: 11.5, color: '#22C55E' }}>Navegador Nativo iOS (abre 100% dos sites)</div>
                 </div>
               </div>
               <button type="button" className="yaru-btn primary" onClick={() => openApp('firefox')}>

@@ -10,11 +10,11 @@ import {
   CloudSun,
   Code2,
   Columns2,
+  Compass,
   Download,
   FileCode2,
   Folder,
   FolderPlus,
-  Globe,
   Grid,
   Image as ImageIcon,
   LayoutGrid,
@@ -44,12 +44,12 @@ import {
 import { type FC, useEffect, useState } from 'react';
 import { CalculatorApp } from '../apps/CalculatorApp';
 import { CameraApp } from '../apps/CameraApp';
+import { ChromiumApp } from '../apps/ChromiumApp';
 import { ClockApp } from '../apps/ClockApp';
 import { DevToolsApp } from '../apps/DevToolsApp';
 import { DocsApp } from '../apps/DocsApp';
 import { EditorApp } from '../apps/EditorApp';
 import { FilesApp } from '../apps/FilesApp';
-import { FirefoxApp } from '../apps/FirefoxApp';
 import { GalleryApp } from '../apps/GalleryApp';
 import { InstallerApp } from '../apps/InstallerApp';
 import { MediaPlayerApp } from '../apps/MediaPlayerApp';
@@ -65,6 +65,7 @@ import { SystemdApp } from '../apps/SystemdApp';
 import { TerminalApp } from '../apps/TerminalApp';
 import { VSCodeApp } from '../apps/VSCodeApp';
 import { WeatherApp } from '../apps/WeatherApp';
+import { WebAppRunner } from '../apps/WebAppRunner';
 import type { AppId } from '../os/types';
 import { useUbuntu, YARU_ACCENTS } from '../os/useUbuntuStore';
 import { findNodes, ISO_DATA, mkdir, readFile, TRASH_FILES_DIR } from '../os/vfs';
@@ -75,7 +76,7 @@ const APP_CATALOG: {
   bg: string;
   icon: FC<LucideProps>;
 }[] = [
-  { id: 'firefox', label: 'Firefox', bg: 'linear-gradient(135deg, #FF7139, #E66000)', icon: Globe },
+  { id: 'firefox', label: 'Chromium', bg: 'linear-gradient(135deg, #2563EB, #06B6D4)', icon: Compass },
   { id: 'terminal', label: 'Terminal', bg: 'linear-gradient(135deg, #4C1239, #300A24)', icon: Terminal },
   { id: 'files', label: 'Arquivos', bg: 'linear-gradient(135deg, #F97316, #E95420)', icon: Folder },
   { id: 'editor', label: 'Código', bg: 'linear-gradient(135deg, #2563EB, #1D4ED8)', icon: Code2 },
@@ -127,6 +128,8 @@ export function DesktopShell() {
     setStage,
     toast,
     showToast,
+    customApps,
+    launchCustomApp,
   } = useUbuntu();
 
   const [clock, setClock] = useState(() =>
@@ -170,7 +173,7 @@ export function DesktopShell() {
   const renderAppContent = (appId: AppId, filePath?: string) => {
     switch (appId) {
       case 'firefox':
-        return <FirefoxApp initialPath={filePath} />;
+        return <ChromiumApp initialPath={filePath} />;
       case 'installer':
         return <InstallerApp />;
       case 'docs':
@@ -215,6 +218,8 @@ export function DesktopShell() {
         return <CameraApp />;
       case 'devtools':
         return <DevToolsApp />;
+      case 'webapp':
+        return <WebAppRunner customAppId={filePath} />;
     }
   };
 
@@ -322,6 +327,19 @@ export function DesktopShell() {
               </button>
             );
           })}
+          {customApps.map((app) => (
+            <button
+              key={app.id}
+              type="button"
+              className="desktop-icon-btn"
+              onClick={() => launchCustomApp(app)}
+            >
+              <div className="app-tile" style={{ background: app.color, fontSize: 25 }}>
+                {app.emoji}
+              </div>
+              <span className="desktop-icon-label">{app.name}</span>
+            </button>
+          ))}
         </div>
 
         {!activeWindow && !overviewOpen && !drawerOpen && (
@@ -423,7 +441,11 @@ export function DesktopShell() {
                         flexShrink: 0,
                       }}
                     />
-                    <span className="yaru-title">{win.title}</span>
+                    <span className="yaru-title">
+                      {win.appId === 'webapp'
+                        ? customApps.find((c) => c.id === win.filePath)?.name || win.title
+                        : win.title}
+                    </span>
                   </div>
                   <div className="yaru-win-btns">
                     {windows.length >= 2 && win.id === activeWindow.id && (
@@ -486,6 +508,22 @@ export function DesktopShell() {
               </button>
             );
           })}
+
+          {customApps
+            .filter((a) => a.pinnedToDock)
+            .slice(0, 3)
+            .map((app) => (
+              <button
+                key={app.id}
+                type="button"
+                className="dock-item"
+                style={{ background: app.color, fontSize: 20 }}
+                onClick={() => launchCustomApp(app)}
+                title={app.name}
+              >
+                {app.emoji}
+              </button>
+            ))}
 
           <button
             type="button"
@@ -682,6 +720,13 @@ export function DesktopShell() {
         const matchedApps = gq
           ? drawerApps.filter((a) => a.label.toLowerCase().includes(gq))
           : [];
+        const matchedCustomApps = gq
+          ? customApps.filter(
+              (a) =>
+                a.name.toLowerCase().includes(gq) ||
+                a.target.toLowerCase().includes(gq),
+            )
+          : [];
         const matchedFiles = gq
           ? findNodes(vfs, '/home/ubuntu')
               .filter(
@@ -735,7 +780,7 @@ export function DesktopShell() {
                   </div>
                 )}
 
-                {matchedApps.length > 0 && (
+                {(matchedApps.length > 0 || matchedCustomApps.length > 0) && (
                   <div className="yaru-card" style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
                     {matchedApps.map((app) => (
                       <button
@@ -748,6 +793,19 @@ export function DesktopShell() {
                         }}
                       >
                         {app.label}
+                      </button>
+                    ))}
+                    {matchedCustomApps.map((app) => (
+                      <button
+                        key={app.id}
+                        type="button"
+                        className="yaru-btn primary"
+                        onClick={() => {
+                          setGlobalQuery('');
+                          launchCustomApp(app);
+                        }}
+                      >
+                        {app.emoji} {app.name}
                       </button>
                     ))}
                   </div>
@@ -795,7 +853,11 @@ export function DesktopShell() {
             ) : (
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, overflowY: 'auto' }}>
                 {windows.map((w) => {
-                  const app = APP_CATALOG.find((a) => a.id === w.appId)!;
+                  const customApp =
+                    w.appId === 'webapp'
+                      ? customApps.find((c) => c.id === w.filePath)
+                      : undefined;
+                  const app = APP_CATALOG.find((a) => a.id === w.appId) || APP_CATALOG[0];
                   const Icon = app.icon;
                   return (
                     <div
@@ -818,8 +880,8 @@ export function DesktopShell() {
                       }}
                     >
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                        <div className="app-tile" style={{ width: 38, height: 38, background: app.bg }}>
-                          <Icon size={18} color="#fff" />
+                        <div className="app-tile" style={{ width: 38, height: 38, background: customApp ? customApp.color : app.bg, fontSize: customApp ? 20 : undefined }}>
+                          {customApp ? customApp.emoji : <Icon size={18} color="#fff" />}
                         </div>
                         <button
                           type="button"
@@ -832,7 +894,7 @@ export function DesktopShell() {
                           <X size={13} />
                         </button>
                       </div>
-                      <strong style={{ fontSize: 13.5 }}>{w.title}</strong>
+                      <strong style={{ fontSize: 13.5 }}>{customApp ? customApp.name : w.title}</strong>
                     </div>
                   );
                 })}
@@ -864,7 +926,7 @@ export function DesktopShell() {
           />
 
           <div
-            style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 18 }}
+            style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 18, overflowY: 'auto', paddingBottom: 16 }}
             onClick={(e) => e.stopPropagation()}
           >
             {drawerApps.filter((a) =>
@@ -887,6 +949,23 @@ export function DesktopShell() {
                 </button>
               );
             })}
+            {customApps
+              .filter((a) => a.name.toLowerCase().includes(drawerFilter.toLowerCase()))
+              .map((app) => (
+                <button
+                  key={app.id}
+                  type="button"
+                  className="desktop-icon-btn"
+                  onClick={() => launchCustomApp(app)}
+                >
+                  <div className="app-tile" style={{ width: 62, height: 62, background: app.color, fontSize: 28 }}>
+                    {app.emoji}
+                  </div>
+                  <span className="desktop-icon-label" style={{ fontSize: 12.5 }}>
+                    {app.name}
+                  </span>
+                </button>
+              ))}
           </div>
         </div>
       )}

@@ -38,6 +38,8 @@ export function TerminalApp() {
     uptimeSec,
     openApp,
     rebootSystem,
+    installCustomApp,
+    uninstallCustomApp,
   } = useUbuntu();
 
   const [entries, setEntries] = useState<TermEntry[]>([
@@ -109,6 +111,19 @@ export function TerminalApp() {
     for (const eff of res.effects) {
       if (eff.type === 'openApp') {
         openApp(eff.appId, eff.filePath);
+      } else if (eff.type === 'installCustomApp') {
+        installCustomApp({
+          name: eff.name,
+          description: eff.description,
+          category: eff.category,
+          kind: 'url',
+          target: eff.target,
+          openMode: eff.openMode,
+          color: eff.color,
+          emoji: eff.emoji,
+        });
+      } else if (eff.type === 'uninstallCustomApp') {
+        uninstallCustomApp(eff.idOrName);
       } else if (eff.type === 'reboot') {
         rebootSystem();
       } else if (eff.type === 'runRemoteCode') {
