@@ -3,6 +3,7 @@ import {
   Battery,
   BatteryCharging,
   Bell,
+  BellOff,
   BookOpen,
   Bot,
   Box,
@@ -29,12 +30,16 @@ import {
   LayoutGrid,
   ListChecks,
   Lock,
+  Maximize2,
+  Minimize2,
   Minus,
   Monitor,
   Moon,
   Music,
   Network,
   Palette,
+  Pin,
+  PinOff,
   Power,
   QrCode,
   RotateCcw,
@@ -54,7 +59,7 @@ import {
   type LucideProps,
 } from 'lucide-react';
 import { type FC, Fragment, lazy, Suspense, useEffect, useRef, useState } from 'react';
-import { loadTasks } from '../apps/TasksApp';
+import { loadTasks } from '../os/tasksStorage';
 import type { AppId, WorkspaceId } from '../os/types';
 import { useUbuntu, YARU_ACCENTS } from '../os/useUbuntuStore';
 import { findNodes, getVfsStats, ISO_DATA, mkdir, readFile, TRASH_FILES_DIR } from '../os/vfs';
@@ -168,6 +173,15 @@ export function DesktopShell() {
     deviceBattery,
     torchOn,
     toggleTorch,
+    triggerHaptic,
+    notifications,
+    clearNotifications,
+    togglePinSystemApp,
+    desktopFolders,
+    createDesktopFolder,
+    deleteDesktopFolder,
+    toggleAppInFolder,
+    openInSplitView,
   } = useUbuntu();
 
   const [clock, setClock] = useState(() =>
@@ -181,14 +195,71 @@ export function DesktopShell() {
   const [isLandscape, setIsLandscape] = useState(() =>
     typeof window !== 'undefined' ? window.innerWidth >= 640 : false,
   );
+  const [ctxMenu, setCtxMenu] = useState<{ appId: AppId; label: string; x: number; y: number } | null>(null);
+  const [openFolderId, setOpenFolderId] = useState<string | null>(null);
+  const [newFolderName, setNewFolderName] = useState('');
+  const [floatRect, setFloatRect] = useState({ x: 24, y: 18, w: 660, h: 440 });
+
   const splitContainerRef = useRef<HTMLElement | null>(null);
   const draggingSplitRef = useRef(false);
+  const topBarTouchRef = useRef<{ x: number; y: number } | null>(null);
+  const longPressTimerRef = useRef<number | null>(null);
+  const longPressedRef = useRef(false);
+  const floatDragRef = useRef<{ startX: number; startY: number; origX: number; origY: number } | null>(null);
+  const floatResizeRef = useRef<{ startX: number; startY: number; origW: number; origH: number } | null>(null);
 
   useEffect(() => {
     const onResize = () => setIsLandscape(window.innerWidth >= 640);
     window.addEventListener('resize', onResize);
     return () => window.removeEventListener('resize', onResize);
   }, []);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey && e.code === 'Space') || (e.metaKey && e.key.toLowerCase() === 'k')) {
+        e.preventDefault();
+        setDrawerOpen(false);
+        setQuickSettingsOpen(false);
+        setCalendarOpen(false);
+        setOverviewOpen((v) => !v);
+        return;
+      }
+      if (e.altKey && (e.key === '1' || e.key === '2' || e.key === '3')) {
+        e.preventDefault();
+        setActiveWorkspace(Number(e.key) as WorkspaceId);
+        return;
+      }
+      if (e.altKey && e.key === 'Tab') {
+        e.preventDefault();
+        const inWs = windows.filter((w) => (w.workspace ?? 1) === activeWorkspace);
+        if (inWs.length > 0) {
+          const curIdx = inWs.findIndex((w) => w.id === activeWindowId);
+          const next = inWs[(curIdx + 1) % inWs.length];
+          focusWindow(next.id);
+        }
+        return;
+      }
+      if (e.key === 'Escape') {
+        setCtxMenu(null);
+        setOpenFolderId(null);
+        setOverviewOpen(false);
+        setDrawerOpen(false);
+        setQuickSettingsOpen(false);
+        setCalendarOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [
+    windows,
+    activeWorkspace,
+    activeWindowId,
+    focusWindow,
+    setActiveWorkspace,
+    setDrawerOpen,
+    setOverviewOpen,
+    setQuickSettingsOpen,
+  ]);
 
   useEffect(() => {
     const t = window.setInterval(() => {
@@ -211,8 +282,9 @@ export function DesktopShell() {
       : null;
 
   const hiddenSet = new Set(settings.hiddenDesktopApps || []);
+  const folderedAppIds = new Set(desktopFolders.flatMap((f) => f.appIds));
   const desktopApps = APP_CATALOG.filter((app) => {
-    if (hiddenSet.has(app.id)) return false;
+    if (hiddenSet.has(app.id) || folderedAppIds.has(app.id)) return false;
     if (app.id === 'vscode') return isVsCodeInstalled;
     if (app.id === 'installer') return !settings.isSystemInstalled;
     return true;
@@ -220,9 +292,35 @@ export function DesktopShell() {
   const drawerApps = APP_CATALOG.filter(
     (app) => app.id !== 'vscode' || isVsCodeInstalled,
   );
-  const dockIds: AppId[] = isVsCodeInstalled
+  const defaultDockIds: AppId[] = isVsCodeInstalled
     ? ['firefox', 'files', 'terminal', 'vscode', 'remote']
     : DOCK_IDS;
+  const dockIds: AppId[] = settings.pinnedDockApps?.length ? settings.pinnedDockApps : defaultDockIds;
+
+  const startLongPress = (appId: AppId, label: string, clientX: number, clientY: number) => {
+    longPressedRef.current = false;
+    if (longPressTimerRef.current !== null) window.clearTimeout(longPressTimerRef.current);
+    longPressTimerRef.current = window.setTimeout(() => {
+      longPressedRef.current = true;
+      triggerHaptic('medium');
+      setCtxMenu({ appId, label, x: clientX, y: clientY });
+    }, 480);
+  };
+
+  const cancelLongPress = () => {
+    if (longPressTimerRef.current !== null) {
+      window.clearTimeout(longPressTimerRef.current);
+      longPressTimerRef.current = null;
+    }
+  };
+
+  const handleIconClick = (appId: AppId) => {
+    if (longPressedRef.current) {
+      longPressedRef.current = false;
+      return;
+    }
+    openApp(appId);
+  };
 
   const renderAppContent = (appId: AppId, filePath?: string) => {
     switch (appId) {
@@ -305,8 +403,26 @@ export function DesktopShell() {
         />
       )}
 
-      {/* Barra Superior GNOME 50 */}
-      <header className="gnome-topbar">
+      {/* Barra Superior GNOME 50 (Swipe horizontal troca Área de Trabalho) */}
+      <header
+        className="gnome-topbar"
+        onTouchStart={(e) => {
+          const t = e.touches[0];
+          topBarTouchRef.current = { x: t.clientX, y: t.clientY };
+        }}
+        onTouchEnd={(e) => {
+          const start = topBarTouchRef.current;
+          topBarTouchRef.current = null;
+          if (!start) return;
+          const t = e.changedTouches[0];
+          const dx = t.clientX - start.x;
+          const dy = t.clientY - start.y;
+          if (Math.abs(dx) > 55 && Math.abs(dx) > Math.abs(dy) * 1.4) {
+            const next = dx < 0 ? Math.min(3, activeWorkspace + 1) : Math.max(1, activeWorkspace - 1);
+            if (next !== activeWorkspace) setActiveWorkspace(next as WorkspaceId);
+          }
+        }}
+      >
         <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
           <button
             type="button"
@@ -452,6 +568,47 @@ export function DesktopShell() {
         )}
 
         <div className="desktop-icons-grid">
+          {desktopFolders.map((folder) => (
+            <button
+              key={folder.id}
+              type="button"
+              className="desktop-icon-btn"
+              onClick={() => setOpenFolderId(folder.id)}
+            >
+              <div
+                className="app-tile"
+                style={{
+                  background: 'rgba(30, 30, 42, 0.78)',
+                  backdropFilter: 'blur(12px)',
+                  padding: 6,
+                  display: 'grid',
+                  gridTemplateColumns: '1fr 1fr',
+                  gap: 3,
+                }}
+              >
+                {folder.appIds.slice(0, 4).map((aid) => {
+                  const sub = APP_CATALOG.find((x) => x.id === aid);
+                  if (!sub) return null;
+                  const SubIcon = sub.icon;
+                  return (
+                    <div
+                      key={aid}
+                      style={{
+                        borderRadius: 5,
+                        background: sub.bg,
+                        display: 'grid',
+                        placeItems: 'center',
+                      }}
+                    >
+                      <SubIcon size={11} color="#fff" />
+                    </div>
+                  );
+                })}
+                {folder.appIds.length === 0 && <Folder size={22} color="#F97316" style={{ gridColumn: 'span 2' }} />}
+              </div>
+              <span className="desktop-icon-label">{folder.name}</span>
+            </button>
+          ))}
           {desktopApps.map((app) => {
             const Icon = app.icon;
             return (
@@ -459,7 +616,15 @@ export function DesktopShell() {
                 key={app.id}
                 type="button"
                 className="desktop-icon-btn"
-                onClick={() => openApp(app.id)}
+                onPointerDown={(e) => startLongPress(app.id, app.label, e.clientX, e.clientY)}
+                onPointerUp={cancelLongPress}
+                onPointerCancel={cancelLongPress}
+                onContextMenu={(e) => {
+                  e.preventDefault();
+                  cancelLongPress();
+                  setCtxMenu({ appId: app.id, label: app.label, x: e.clientX, y: e.clientY });
+                }}
+                onClick={() => handleIconClick(app.id)}
               >
                 <div className="app-tile" style={{ background: app.bg }}>
                   <Icon size={25} color="#fff" />
@@ -542,11 +707,13 @@ export function DesktopShell() {
           </div>
         )}
 
-        {/* Janelas Ativas / Split View Redimensionável Yaru Mobile */}
-        {activeWindow && (
+        {/* Janelas Ativas / Split View Redimensionável / Janela Flutuante DeX */}
+        {activeWindow && (() => {
+          const isFloating = isLandscape && settings.floatingWindowMode === true && !splitWindow;
+          return (
           <section
             ref={splitContainerRef}
-            className="app-window"
+            className={`app-window ${isFloating ? 'floating-window' : ''}`}
             aria-label={activeWindow.title}
             style={
               splitWindow
@@ -555,7 +722,14 @@ export function DesktopShell() {
                     flexDirection: isLandscape ? 'row' : 'column',
                     background: '#09090B',
                   }
-                : undefined
+                : isFloating
+                  ? {
+                      left: floatRect.x,
+                      top: floatRect.y,
+                      width: floatRect.w,
+                      height: floatRect.h,
+                    }
+                  : undefined
             }
           >
             {[activeWindow, ...(splitWindow ? [splitWindow] : [])].map((win, idx) => (
@@ -619,7 +793,35 @@ export function DesktopShell() {
                     overflow: 'hidden',
                   }}
                 >
-                  <div className="yaru-titlebar">
+                  <div
+                    className="yaru-titlebar"
+                    style={isFloating ? { cursor: 'grab', touchAction: 'none' } : undefined}
+                    onPointerDown={(e) => {
+                      if (!isFloating || (e.target as HTMLElement).closest('button')) return;
+                      floatDragRef.current = {
+                        startX: e.clientX,
+                        startY: e.clientY,
+                        origX: floatRect.x,
+                        origY: floatRect.y,
+                      };
+                      e.currentTarget.setPointerCapture(e.pointerId);
+                    }}
+                    onPointerMove={(e) => {
+                      const d = floatDragRef.current;
+                      if (!d) return;
+                      setFloatRect((prev) => ({
+                        ...prev,
+                        x: Math.max(4, Math.min(window.innerWidth - 180, d.origX + (e.clientX - d.startX))),
+                        y: Math.max(4, Math.min(window.innerHeight - 140, d.origY + (e.clientY - d.startY))),
+                      }));
+                    }}
+                    onPointerUp={(e) => {
+                      floatDragRef.current = null;
+                      if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+                        e.currentTarget.releasePointerCapture(e.pointerId);
+                      }
+                    }}
+                  >
                     <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
                       <span
                         style={{
@@ -637,6 +839,16 @@ export function DesktopShell() {
                       </span>
                     </div>
                     <div className="yaru-win-btns">
+                      {isLandscape && !splitWindow && win.id === activeWindow.id && (
+                        <button
+                          type="button"
+                          className="yaru-win-btn"
+                          onClick={() => updateSettings({ floatingWindowMode: !settings.floatingWindowMode })}
+                          title={isFloating ? 'Maximizar Janela' : 'Modo Janela Flutuante'}
+                        >
+                          {isFloating ? <Maximize2 size={12} /> : <Minimize2 size={12} />}
+                        </button>
+                      )}
                       {wsWindows.length >= 2 && win.id === activeWindow.id && (
                         <button
                           type="button"
@@ -681,15 +893,59 @@ export function DesktopShell() {
                 </div>
               </Fragment>
             ))}
+            {isFloating && (
+              <div
+                title="Redimensionar janela"
+                onPointerDown={(e) => {
+                  e.stopPropagation();
+                  floatResizeRef.current = {
+                    startX: e.clientX,
+                    startY: e.clientY,
+                    origW: floatRect.w,
+                    origH: floatRect.h,
+                  };
+                  e.currentTarget.setPointerCapture(e.pointerId);
+                }}
+                onPointerMove={(e) => {
+                  const r = floatResizeRef.current;
+                  if (!r) return;
+                  setFloatRect((prev) => ({
+                    ...prev,
+                    w: Math.max(320, Math.min(window.innerWidth - 90, r.origW + (e.clientX - r.startX))),
+                    h: Math.max(240, Math.min(window.innerHeight - 80, r.origH + (e.clientY - r.startY))),
+                  }));
+                }}
+                onPointerUp={(e) => {
+                  floatResizeRef.current = null;
+                  if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+                    e.currentTarget.releasePointerCapture(e.pointerId);
+                  }
+                }}
+                style={{
+                  position: 'absolute',
+                  right: 0,
+                  bottom: 0,
+                  width: 18,
+                  height: 18,
+                  cursor: 'nwse-resize',
+                  touchAction: 'none',
+                  background: 'linear-gradient(135deg, transparent 50%, var(--yaru-accent) 50%)',
+                  opacity: 0.75,
+                  zIndex: 8,
+                }}
+              />
+            )}
           </section>
-        )}
+          );
+        })()}
       </main>
 
       {/* Dock Ubuntu Mobile Inferior */}
       <footer className="ubuntu-dock-wrap">
         <div className="ubuntu-dock">
           {dockIds.map((id) => {
-            const app = APP_CATALOG.find((a) => a.id === id)!;
+            const app = APP_CATALOG.find((a) => a.id === id);
+            if (!app) return null;
             const Icon = app.icon;
             const isOpen = windows.some((w) => w.appId === id);
             return (
@@ -698,7 +954,15 @@ export function DesktopShell() {
                 type="button"
                 className="dock-item"
                 style={{ background: app.bg }}
-                onClick={() => openApp(id)}
+                onPointerDown={(e) => startLongPress(id, app.label, e.clientX, e.clientY)}
+                onPointerUp={cancelLongPress}
+                onPointerCancel={cancelLongPress}
+                onContextMenu={(e) => {
+                  e.preventDefault();
+                  cancelLongPress();
+                  setCtxMenu({ appId: id, label: app.label, x: e.clientX, y: e.clientY });
+                }}
+                onClick={() => handleIconClick(id)}
                 title={app.label}
               >
                 <Icon size={21} color="#fff" />
@@ -784,20 +1048,46 @@ export function DesktopShell() {
                 })}
               </div>
 
-              <div style={{ borderTop: '1px solid rgba(255,255,255,0.12)', paddingTop: 10, display: 'flex', flexDirection: 'column', gap: 6 }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, fontWeight: 700, color: '#D1D5DB' }}>
-                  <Bell size={13} color="var(--yaru-accent)" /> Notificações do Sistema
+              <div style={{ borderTop: '1px solid rgba(255,255,255,0.12)', paddingTop: 10, display: 'flex', flexDirection: 'column', gap: 6, maxHeight: 220, overflowY: 'auto' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, fontWeight: 700, color: '#D1D5DB' }}>
+                    <Bell size={13} color="var(--yaru-accent)" /> Notificações ({notifications.length})
+                  </div>
+                  {notifications.length > 0 && (
+                    <button
+                      type="button"
+                      className="yaru-btn"
+                      style={{ padding: '2px 7px', fontSize: 10.5 }}
+                      onClick={clearNotifications}
+                    >
+                      Limpar
+                    </button>
+                  )}
                 </div>
                 <div style={{ fontSize: 12, background: 'rgba(255,255,255,0.06)', padding: '7px 9px', borderRadius: 8 }}>
                   {settings.isSystemInstalled
                     ? `Ubuntu ${ISO_DATA.distroName} instalado • ${ISO_DATA.totalPackages} pacotes ativos.`
                     : 'Sessão Live ativa — toque em "Instalar" para configurar o sistema completo.'}
                 </div>
-                {isVsCodeInstalled && (
-                  <div style={{ fontSize: 12, background: 'rgba(0,122,204,0.18)', padding: '7px 9px', borderRadius: 8 }}>
-                    Visual Studio Code + 25 compiladores disponíveis.
+                {notifications.slice(0, 8).map((n) => (
+                  <div
+                    key={n.id}
+                    style={{
+                      fontSize: 11.5,
+                      background: 'rgba(255,255,255,0.06)',
+                      padding: '6px 9px',
+                      borderRadius: 8,
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      gap: 8,
+                    }}
+                  >
+                    <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{n.body}</span>
+                    <span className="tabular" style={{ fontSize: 10, color: '#9CA3AF', flexShrink: 0 }}>
+                      {new Date(n.createdAt).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}
+                    </span>
                   </div>
-                )}
+                ))}
                 {loadTasks().filter((t) => t.status !== 'done').slice(0, 3).map((task) => (
                   <button
                     key={task.id}
@@ -929,7 +1219,7 @@ export function DesktopShell() {
               ))}
             </div>
 
-            <div style={{ display: 'flex', gap: 6 }}>
+            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
               <button
                 type="button"
                 className="yaru-btn"
@@ -940,6 +1230,24 @@ export function DesktopShell() {
               </button>
               <button
                 type="button"
+                className={`yaru-btn ${settings.dndEnabled ? 'primary' : ''}`}
+                style={{ flex: 1, fontSize: 11.5 }}
+                onClick={() => updateSettings({ dndEnabled: !settings.dndEnabled })}
+              >
+                <BellOff size={13} /> {settings.dndEnabled ? 'DND Ativo' : 'Não Perturbe'}
+              </button>
+              {isLandscape && (
+                <button
+                  type="button"
+                  className={`yaru-btn ${settings.floatingWindowMode ? 'primary' : ''}`}
+                  style={{ flex: 1, fontSize: 11.5 }}
+                  onClick={() => updateSettings({ floatingWindowMode: !settings.floatingWindowMode })}
+                >
+                  <Maximize2 size={12} /> {settings.floatingWindowMode ? 'Janelas DeX' : 'Tela Cheia'}
+                </button>
+              )}
+              <button
+                type="button"
                 className="yaru-btn"
                 style={{ flex: 1, fontSize: 11.5 }}
                 onClick={() => {
@@ -947,7 +1255,7 @@ export function DesktopShell() {
                   setIconOrgOpen(true);
                 }}
               >
-                <EyeOff size={13} /> Organizar Ícones
+                <EyeOff size={13} /> Ícones
               </button>
             </div>
 
@@ -1294,6 +1602,163 @@ export function DesktopShell() {
           </div>
         </div>
       )}
+      {/* Menu de Contexto (Toque Longo no App) */}
+      {ctxMenu && (() => {
+        const isPinned = dockIds.includes(ctxMenu.appId);
+        return (
+          <div className="overlay-backdrop" onClick={() => setCtxMenu(null)}>
+            <div
+              className="qs-card"
+              style={{ margin: 'auto', maxWidth: 290, gap: 8 }}
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <strong style={{ fontSize: 14 }}>{ctxMenu.label}</strong>
+                <button type="button" className="yaru-btn" style={{ padding: '4px 7px' }} onClick={() => setCtxMenu(null)}>
+                  <X size={13} />
+                </button>
+              </div>
+              <button
+                type="button"
+                className="yaru-btn primary"
+                onClick={() => {
+                  const id = ctxMenu.appId;
+                  setCtxMenu(null);
+                  openApp(id);
+                }}
+              >
+                Abrir Aplicativo
+              </button>
+              <button
+                type="button"
+                className="yaru-btn"
+                onClick={() => {
+                  const id = ctxMenu.appId;
+                  setCtxMenu(null);
+                  openInSplitView(id);
+                }}
+              >
+                <Columns2 size={14} /> Abrir em Tela Dividida
+              </button>
+              <button
+                type="button"
+                className="yaru-btn"
+                onClick={() => {
+                  togglePinSystemApp(ctxMenu.appId);
+                  setCtxMenu(null);
+                }}
+              >
+                {isPinned ? <PinOff size={14} /> : <Pin size={14} />}
+                {isPinned ? 'Desafixar do Dock' : 'Fixar no Dock'}
+              </button>
+              {desktopFolders.map((f) => (
+                <button
+                  key={f.id}
+                  type="button"
+                  className="yaru-btn"
+                  onClick={() => {
+                    toggleAppInFolder(f.id, ctxMenu.appId);
+                    setCtxMenu(null);
+                  }}
+                >
+                  <Folder size={14} color="#F97316" /> Adicionar à pasta "{f.name}"
+                </button>
+              ))}
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  if (!newFolderName.trim()) return;
+                  createDesktopFolder(newFolderName, [ctxMenu.appId]);
+                  setNewFolderName('');
+                  setCtxMenu(null);
+                }}
+                style={{ display: 'flex', gap: 5 }}
+              >
+                <input
+                  className="yaru-input"
+                  placeholder="Nova pasta de apps..."
+                  value={newFolderName}
+                  onChange={(e) => setNewFolderName(e.target.value)}
+                  style={{ flex: 1, fontSize: 16 }}
+                />
+                <button type="submit" className="yaru-btn primary" style={{ padding: '5px 8px' }}>
+                  <FolderPlus size={14} />
+                </button>
+              </form>
+              <button
+                type="button"
+                className="yaru-btn"
+                onClick={() => {
+                  const cur = settings.hiddenDesktopApps || [];
+                  if (!cur.includes(ctxMenu.appId)) {
+                    updateSettings({ hiddenDesktopApps: [...cur, ctxMenu.appId] });
+                  }
+                  setCtxMenu(null);
+                }}
+              >
+                <EyeOff size={14} /> Ocultar da Área de Trabalho
+              </button>
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* Modal Pasta da Área de Trabalho */}
+      {openFolderId && (() => {
+        const folder = desktopFolders.find((f) => f.id === openFolderId);
+        if (!folder) return null;
+        return (
+          <div className="overlay-backdrop" onClick={() => setOpenFolderId(null)}>
+            <div className="qs-card" style={{ margin: 'auto', maxWidth: 330 }} onClick={(e) => e.stopPropagation()}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <strong style={{ fontSize: 15, display: 'flex', alignItems: 'center', gap: 6 }}>
+                  <Folder size={16} color="#F97316" /> {folder.name}
+                </strong>
+                <div style={{ display: 'flex', gap: 6 }}>
+                  <button
+                    type="button"
+                    className="yaru-btn"
+                    style={{ padding: '4px 8px' }}
+                    onClick={() => {
+                      deleteDesktopFolder(folder.id);
+                      setOpenFolderId(null);
+                    }}
+                    title="Desfazer pasta"
+                  >
+                    <Trash2 size={13} color="#EF4444" />
+                  </button>
+                  <button type="button" className="yaru-btn" style={{ padding: '4px 8px' }} onClick={() => setOpenFolderId(null)}>
+                    <X size={14} />
+                  </button>
+                </div>
+              </div>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 12 }}>
+                {folder.appIds.map((aid) => {
+                  const app = APP_CATALOG.find((a) => a.id === aid);
+                  if (!app) return null;
+                  const Icon = app.icon;
+                  return (
+                    <button
+                      key={aid}
+                      type="button"
+                      className="desktop-icon-btn"
+                      onClick={() => {
+                        setOpenFolderId(null);
+                        openApp(aid);
+                      }}
+                    >
+                      <div className="app-tile" style={{ width: 52, height: 52, background: app.bg }}>
+                        <Icon size={22} color="#fff" />
+                      </div>
+                      <span className="desktop-icon-label">{app.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+        );
+      })()}
     </div>
   );
 }

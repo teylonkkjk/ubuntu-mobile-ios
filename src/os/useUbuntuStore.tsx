@@ -7,7 +7,15 @@ import React, {
   useRef,
   useState,
 } from 'react';
-import type { AppId, CustomInstalledApp, OpenAppWindow, UbuntuSettings, WorkspaceId } from './types';
+import type {
+  AppId,
+  CustomInstalledApp,
+  DesktopFolder,
+  OpenAppWindow,
+  SystemNotification,
+  UbuntuSettings,
+  WorkspaceId,
+} from './types';
 import { onNativeBrowserDownload, onNativeBrowserInstallApp, openUrlNative } from './nativeBrowser';
 import {
   getDeviceStatus,
@@ -24,6 +32,8 @@ const SETTINGS_KEY = 'ubuntu_mobile_settings_v1';
 const EXTRA_PKGS_KEY = 'ubuntu_mobile_extra_pkgs_v1';
 const CUSTOM_APPS_KEY = 'ubuntu_custom_apps_v1';
 const CLIPBOARD_KEY = 'ubuntu_clipboard_v1';
+const NOTIFICATION_KEY = 'ubuntu_notifications_v1';
+const FOLDERS_KEY = 'ubuntu_desktop_folders_v1';
 
 export type PowerStage = 'grub' | 'booting' | 'locked' | 'desktop';
 export type BootTarget = 'desktop' | 'terminal' | 'installer';
@@ -149,6 +159,15 @@ interface UbuntuContextValue {
   torchOn: boolean;
   toggleTorch: () => Promise<void>;
   triggerHaptic: (style?: HapticStyle) => void;
+  notifications: SystemNotification[];
+  pushNotification: (title: string, body: string, kind?: SystemNotification['kind']) => void;
+  clearNotifications: () => void;
+  togglePinSystemApp: (appId: AppId) => void;
+  desktopFolders: DesktopFolder[];
+  createDesktopFolder: (name: string, appIds?: AppId[]) => void;
+  deleteDesktopFolder: (id: string) => void;
+  toggleAppInFolder: (folderId: string, appId: AppId) => void;
+  openInSplitView: (appId: AppId) => void;
 }
 
 const UbuntuContext = createContext<UbuntuContextValue | null>(null);
@@ -210,6 +229,28 @@ function loadClipboard(): string[] {
   return [];
 }
 
+function loadNotifications(): SystemNotification[] {
+  try {
+    const raw = localStorage.getItem(NOTIFICATION_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as SystemNotification[];
+      if (Array.isArray(parsed)) return parsed.slice(0, 30);
+    }
+  } catch {}
+  return [];
+}
+
+function loadFolders(): DesktopFolder[] {
+  try {
+    const raw = localStorage.getItem(FOLDERS_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as DesktopFolder[];
+      if (Array.isArray(parsed)) return parsed;
+    }
+  } catch {}
+  return [];
+}
+
 export function UbuntuProvider({ children }: { children: React.ReactNode }) {
   const [settings, setSettings] = useState<UbuntuSettings>(loadSettings);
   const [stage, setStage] = useState<PowerStage>(() =>
@@ -229,6 +270,8 @@ export function UbuntuProvider({ children }: { children: React.ReactNode }) {
   const [uptimeSec, setUptimeSec] = useState(1);
   const [activeWorkspace, setActiveWorkspaceState] = useState<WorkspaceId>(1);
   const [clipboardHistory, setClipboardHistory] = useState<string[]>(loadClipboard);
+  const [notifications, setNotifications] = useState<SystemNotification[]>(loadNotifications);
+  const [desktopFolders, setDesktopFolders] = useState<DesktopFolder[]>(loadFolders);
   const [deviceBattery, setDeviceBattery] = useState<{ level: number | null; isCharging: boolean }>({
     level: null,
     isCharging: false,
@@ -238,16 +281,41 @@ export function UbuntuProvider({ children }: { children: React.ReactNode }) {
   const toastTimerRef = useRef<number | null>(null);
   const vfsHydratedRef = useRef(false);
 
-  const showToast = useCallback((msg: string) => {
-    setToast(msg);
-    if (toastTimerRef.current !== null) {
-      window.clearTimeout(toastTimerRef.current);
-    }
-    toastTimerRef.current = window.setTimeout(() => {
-      setToast(null);
-      toastTimerRef.current = null;
-    }, 2800);
+  const pushNotification = useCallback(
+    (title: string, body: string, kind: SystemNotification['kind'] = 'info') => {
+      const now = Date.now();
+      setNotifications((prev) => {
+        if (prev[0] && prev[0].body === body && now - prev[0].createdAt < 2000) {
+          return prev;
+        }
+        return [
+          { id: `notif_${now.toString(36)}_${Math.random().toString(36).slice(2, 5)}`, title, body, createdAt: now, kind },
+          ...prev,
+        ].slice(0, 30);
+      });
+    },
+    [],
+  );
+
+  const clearNotifications = useCallback(() => {
+    setNotifications([]);
   }, []);
+
+  const showToast = useCallback(
+    (msg: string) => {
+      pushNotification('Ubuntu 26.04', msg, 'info');
+      if (settings.dndEnabled) return;
+      setToast(msg);
+      if (toastTimerRef.current !== null) {
+        window.clearTimeout(toastTimerRef.current);
+      }
+      toastTimerRef.current = window.setTimeout(() => {
+        setToast(null);
+        toastTimerRef.current = null;
+      }, 2800);
+    },
+    [pushNotification, settings.dndEnabled],
+  );
 
   useEffect(() => {
     const timer = window.setInterval(() => setUptimeSec((s) => s + 1), 1000);
@@ -307,6 +375,18 @@ export function UbuntuProvider({ children }: { children: React.ReactNode }) {
       localStorage.setItem(CLIPBOARD_KEY, JSON.stringify(clipboardHistory));
     } catch {}
   }, [clipboardHistory]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(NOTIFICATION_KEY, JSON.stringify(notifications));
+    } catch {}
+  }, [notifications]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(FOLDERS_KEY, JSON.stringify(desktopFolders));
+    } catch {}
+  }, [desktopFolders]);
 
   const copyToClipboard = useCallback(
     (text: string) => {
@@ -589,6 +669,83 @@ export function UbuntuProvider({ children }: { children: React.ReactNode }) {
     );
   }, []);
 
+  const togglePinSystemApp = useCallback(
+    (appId: AppId) => {
+      const defaults: AppId[] = ['firefox', 'files', 'terminal', 'editor', 'software'];
+      const current = settings.pinnedDockApps?.length ? settings.pinnedDockApps : defaults;
+      const exists = current.includes(appId);
+      const next = exists
+        ? current.filter((id) => id !== appId)
+        : [...current, appId].slice(0, 6);
+      updateSettings({ pinnedDockApps: next });
+      showToast(exists ? 'Removido do Dock' : 'Fixado no Dock');
+    },
+    [settings.pinnedDockApps, updateSettings, showToast],
+  );
+
+  const createDesktopFolder = useCallback(
+    (name: string, appIds: AppId[] = []) => {
+      const clean = name.trim();
+      if (!clean) return;
+      const created: DesktopFolder = {
+        id: `fld_${Date.now().toString(36)}`,
+        name: clean,
+        appIds,
+      };
+      setDesktopFolders((prev) => [...prev, created]);
+      showToast(`Pasta "${clean}" criada`);
+    },
+    [showToast],
+  );
+
+  const deleteDesktopFolder = useCallback((id: string) => {
+    setDesktopFolders((prev) => prev.filter((f) => f.id !== id));
+  }, []);
+
+  const toggleAppInFolder = useCallback((folderId: string, appId: AppId) => {
+    setDesktopFolders((prev) =>
+      prev.map((f) => {
+        if (f.id !== folderId) return f;
+        const has = f.appIds.includes(appId);
+        return { ...f, appIds: has ? f.appIds.filter((a) => a !== appId) : [...f.appIds, appId] };
+      }),
+    );
+  }, []);
+
+  const openInSplitView = useCallback(
+    (appId: AppId) => {
+      if (!activeWindowId) {
+        openApp(appId);
+        return;
+      }
+      triggerHaptic('medium');
+      setOverviewOpen(false);
+      setDrawerOpen(false);
+      setQuickSettingsOpen(false);
+      setWindows((prev) => {
+        const existing = prev.find((w) => w.appId === appId);
+        if (existing) {
+          if (existing.id === activeWindowId) return prev;
+          setSplitWindowId(existing.id);
+          return prev.map((w) =>
+            w.id === existing.id ? { ...w, workspace: activeWorkspace } : w,
+          );
+        }
+        const id = `win_${appId}_${Date.now().toString(36)}`;
+        const win: OpenAppWindow = {
+          id,
+          appId,
+          title: APP_TITLES[appId],
+          openedAt: Date.now(),
+          workspace: activeWorkspace,
+        };
+        setSplitWindowId(id);
+        return [...prev, win];
+      });
+    },
+    [activeWindowId, activeWorkspace, openApp, triggerHaptic],
+  );
+
   const launchCustomApp = useCallback(
     (app: CustomInstalledApp) => {
       setOverviewOpen(false);
@@ -656,6 +813,15 @@ export function UbuntuProvider({ children }: { children: React.ReactNode }) {
       torchOn,
       toggleTorch,
       triggerHaptic,
+      notifications,
+      pushNotification,
+      clearNotifications,
+      togglePinSystemApp,
+      desktopFolders,
+      createDesktopFolder,
+      deleteDesktopFolder,
+      toggleAppInFolder,
+      openInSplitView,
     }),
     [
       stage,
@@ -699,6 +865,15 @@ export function UbuntuProvider({ children }: { children: React.ReactNode }) {
       torchOn,
       toggleTorch,
       triggerHaptic,
+      notifications,
+      pushNotification,
+      clearNotifications,
+      togglePinSystemApp,
+      desktopFolders,
+      createDesktopFolder,
+      deleteDesktopFolder,
+      toggleAppInFolder,
+      openInSplitView,
     ],
   );
 

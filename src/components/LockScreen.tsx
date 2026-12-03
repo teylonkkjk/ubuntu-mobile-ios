@@ -1,14 +1,33 @@
 import { Fingerprint, Lock, Unlock } from 'lucide-react';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { authenticateBiometric } from '../os/nativeSystem';
-import { ISO_DATA } from '../os/vfs';
+import { ISO_DATA, listDir } from '../os/vfs';
 import { useUbuntu } from '../os/useUbuntuStore';
 
 export function LockScreen() {
-  const { settings, setStage, bootTarget, setBootTarget, openApp, triggerHaptic, showToast } = useUbuntu();
+  const {
+    vfs,
+    settings,
+    updateSettings,
+    setCwd,
+    setStage,
+    bootTarget,
+    setBootTarget,
+    openApp,
+    triggerHaptic,
+    showToast,
+  } = useUbuntu();
   const [pin, setPin] = useState('');
   const [error, setError] = useState(false);
   const [bioChecking, setBioChecking] = useState(false);
+
+  const linuxUsers = useMemo(() => {
+    const dirs = listDir(vfs, '/home')
+      .filter((n) => n.type === 'dir')
+      .map((n) => n.name);
+    if (!dirs.includes(settings.userName)) return [settings.userName, ...dirs];
+    return dirs;
+  }, [vfs, settings.userName]);
 
   const wallpaper =
     ISO_DATA.wallpapers.find((w) => w.id === settings.wallpaperId) ||
@@ -28,6 +47,10 @@ export function LockScreen() {
   const completeUnlock = () => {
     setError(false);
     triggerHaptic('success');
+    const homeDir = linuxUsers.includes(settings.userName)
+      ? `/home/${settings.userName}`
+      : '/home/ubuntu';
+    setCwd(homeDir);
     setStage('desktop');
     if (bootTarget === 'terminal' || bootTarget === 'installer') {
       openApp(bootTarget);
@@ -108,6 +131,32 @@ export function LockScreen() {
         <div style={{ fontSize: 17, fontWeight: 700 }}>
           {settings.userName}@{settings.hostname}
         </div>
+
+        {linuxUsers.length > 1 && (
+          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', justifyContent: 'center' }}>
+            {linuxUsers.map((usr) => {
+              const active = usr === settings.userName;
+              return (
+                <button
+                  key={usr}
+                  type="button"
+                  onClick={() => updateSettings({ userName: usr })}
+                  style={{
+                    padding: '4px 10px',
+                    borderRadius: 999,
+                    border: active ? '1px solid var(--yaru-accent)' : '1px solid rgba(255,255,255,0.2)',
+                    background: active ? 'rgba(233,84,32,0.28)' : 'rgba(0,0,0,0.4)',
+                    color: '#fff',
+                    fontSize: 12,
+                    fontWeight: 600,
+                  }}
+                >
+                  {usr}
+                </button>
+              );
+            })}
+          </div>
+        )}
 
         {settings.lockPin && (
           <input

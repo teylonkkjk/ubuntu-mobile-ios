@@ -176,7 +176,18 @@ export function EditorApp({ initialPath }: { initialPath?: string }) {
   const lineCount = content ? content.split('\n').length : 1;
 
   return (
-    <div style={{ flex: 1, display: 'flex', flexDirection: 'column', minHeight: 0, position: 'relative' }}>
+    <div
+      onKeyDown={(e) => {
+        if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+          e.preventDefault();
+          handleSave();
+        } else if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+          e.preventDefault();
+          void handleRun();
+        }
+      }}
+      style={{ flex: 1, display: 'flex', flexDirection: 'column', minHeight: 0, position: 'relative' }}
+    >
       {/* Seletor rápido de arquivos + Nova Linguagem (25+) */}
       <div
         style={{

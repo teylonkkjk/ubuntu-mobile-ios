@@ -90,6 +90,21 @@ export interface OpenAppWindow {
   workspace?: WorkspaceId;
 }
 
+export interface DesktopFolder {
+  id: string;
+  name: string;
+  appIds: AppId[];
+  color?: string;
+}
+
+export interface SystemNotification {
+  id: string;
+  title: string;
+  body: string;
+  createdAt: number;
+  kind?: 'info' | 'success' | 'warn';
+}
+
 export interface UbuntuSettings {
   userName: string;
   hostname: string;
@@ -108,4 +123,7 @@ export interface UbuntuSettings {
   hiddenDesktopApps?: AppId[];
   codeFontSize?: number;
   hapticsEnabled?: boolean;
+  pinnedDockApps?: AppId[];
+  dndEnabled?: boolean;
+  floatingWindowMode?: boolean;
 }

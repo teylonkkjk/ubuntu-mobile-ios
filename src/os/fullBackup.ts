@@ -12,6 +12,11 @@ export const BACKUP_STORAGE_KEYS = [
   'ubuntu_remote_pc_v1',
   'ubuntu_docker_containers_v1',
   'ubuntu_ai_config_v1',
+  'ubuntu_ai_chats_v2',
+  'ubuntu_clipboard_v1',
+  'ubuntu_desktop_folders_v1',
+  'ubuntu_notifications_v1',
+  'ubuntu_terminal_snippets_v1',
 ];
 
 export interface FullBackupPayload {

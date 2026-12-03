@@ -1,35 +1,11 @@
 import { ArrowRight, Calendar, CheckCircle2, Plus, Trash2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { cancelNativeNotification, scheduleNativeNotification } from '../os/nativeSystem';
+import { loadTasks, type TaskItem, TASKS_STORAGE_KEY, type TaskStatus } from '../os/tasksStorage';
 import { useUbuntu } from '../os/useUbuntuStore';
 
-export type TaskStatus = 'todo' | 'doing' | 'done';
-
-export interface TaskItem {
-  id: string;
-  title: string;
-  status: TaskStatus;
-  dueDate?: string;
-  dueTime?: string;
-  priority: 'low' | 'med' | 'high';
-}
-
-export const TASKS_STORAGE_KEY = 'ubuntu_tasks_v1';
-
-export function loadTasks(): TaskItem[] {
-  try {
-    if (typeof localStorage === 'undefined') return [];
-    const raw = localStorage.getItem(TASKS_STORAGE_KEY);
-    if (raw) {
-      const parsed = JSON.parse(raw) as TaskItem[];
-      if (Array.isArray(parsed)) return parsed;
-    }
-  } catch {}
-  return [
-    { id: 't_1', title: 'Explorar Terminal Linux e compiladores', status: 'todo', priority: 'med' },
-    { id: 't_2', title: 'Testar PC Remoto no notebook', status: 'doing', priority: 'high' },
-  ];
-}
+export { loadTasks, TASKS_STORAGE_KEY };
+export type { TaskItem, TaskStatus };
 
 export function TasksApp() {
   const { showToast } = useUbuntu();

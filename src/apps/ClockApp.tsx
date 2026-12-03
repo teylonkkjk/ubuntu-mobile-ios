@@ -59,6 +59,8 @@ export function ClockApp() {
   const [swElapsed, setSwElapsed] = useState(0);
   const [laps, setLaps] = useState<number[]>([]);
   const swStartRef = useRef<number>(0);
+  const swElapsedRef = useRef<number>(0);
+  swElapsedRef.current = swElapsed;
 
   // Timer
   const [timerInputMin, setTimerInputMin] = useState(5);
@@ -104,12 +106,12 @@ export function ClockApp() {
 
   useEffect(() => {
     if (!swRunning) return;
-    swStartRef.current = performance.now() - swElapsed;
+    swStartRef.current = performance.now() - swElapsedRef.current;
     const id = window.setInterval(() => {
       setSwElapsed(performance.now() - swStartRef.current);
     }, 33);
     return () => window.clearInterval(id);
-  }, [swRunning, swElapsed]);
+  }, [swRunning]);
 
   useEffect(() => {
     if (!timerRunning) return;

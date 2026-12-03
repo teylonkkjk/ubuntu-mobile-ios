@@ -1,7 +1,9 @@
-import { Plus, Save, X } from 'lucide-react';
+import { Download, Plus, Save, Star, Trash2, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
+import { colorizeTerminalLine } from '../os/ansiRender';
 import { executeCodeUniversal, runJavaScript, runPython } from '../os/codeRunner';
 import { cloneGitHubRepo, runCurlHttp } from '../os/gitEngine';
+import { isPyodideReady, runPythonWasm } from '../os/pyodideRunner';
 import { executeShellLine, getAutocompleteSuggestions } from '../os/shellEngine';
 import { useUbuntu } from '../os/useUbuntuStore';
 import { ISO_DATA, mkdir, readFile, writeFile } from '../os/vfs';
@@ -33,16 +35,41 @@ interface TerminalTab {
   nano: NanoState | null;
 }
 
+const SNIPPETS_KEY = 'ubuntu_terminal_snippets_v1';
+
+const DEFAULT_SNIPPETS = [
+  'neofetch',
+  'python3 ola.py',
+  'git status',
+  'docker ps',
+  'ufw status',
+];
+
+function loadSnippets(): string[] {
+  try {
+    const raw = localStorage.getItem(SNIPPETS_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as string[];
+      if (Array.isArray(parsed)) return parsed;
+    }
+  } catch {}
+  return DEFAULT_SNIPPETS;
+}
+
 const TOUCH_SHORTCUTS = [
   { label: 'Tab', action: 'tab' },
+  { label: 'Ctrl+C', action: 'ctrlc' },
+  { label: 'Ctrl+L', action: 'ctrll' },
   { label: '↑', action: 'up' },
   { label: '↓', action: 'down' },
-  { label: 'neofetch', insert: 'neofetch' },
-  { label: 'ls -la', insert: 'ls -la' },
-  { label: 'nano', insert: 'nano ' },
+  { label: 'sudo', insert: 'sudo ' },
+  { label: '&&', insert: ' && ' },
   { label: '|', insert: ' | ' },
   { label: '>', insert: ' > ' },
   { label: '~/', insert: '~/' },
+  { label: 'neofetch', insert: 'neofetch' },
+  { label: 'ls -la', insert: 'ls -la' },
+  { label: 'nano', insert: 'nano ' },
   { label: 'clear', insert: 'clear' },
 ];
 
@@ -78,6 +105,7 @@ export function TerminalApp() {
     uptimeSec,
     openApp,
     rebootSystem,
+    setStage,
     installCustomApp,
     uninstallCustomApp,
     showToast,
@@ -86,6 +114,15 @@ export function TerminalApp() {
   const [tabs, setTabs] = useState<TerminalTab[]>(() => [createTab(1, globalCwd)]);
   const [activeTabId, setActiveTabId] = useState<string>(() => tabs[0].id);
   const [input, setInput] = useState('');
+  const [snippets, setSnippets] = useState<string[]>(loadSnippets);
+  const [snippetsOpen, setSnippetsOpen] = useState(false);
+  const [newSnippet, setNewSnippet] = useState('');
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(SNIPPETS_KEY, JSON.stringify(snippets));
+    } catch {}
+  }, [snippets]);
 
   const scrollRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -136,19 +173,23 @@ export function TerminalApp() {
       const codeToRun = isAssignOrStmt
         ? [...tab.replDecls, rawLine].join('\n')
         : [...tab.replDecls, `print(${trimmed})`].join('\n');
-      const res = runPython(codeToRun);
-      const nextDecls = !res.isError && isAssignOrStmt && !trimmed.startsWith('print(')
-        ? [...tab.replDecls, rawLine]
-        : tab.replDecls;
-      updateTab(tab.id, (t) => ({
-        ...t,
-        replDecls: nextDecls,
-        entries: [
-          ...t.entries,
-          { id: `r_${Date.now()}_${Math.random()}`, prompt: '>>>', command: rawLine, output: res.output },
-        ],
-      }));
       setInput('');
+      const runAsync = isPyodideReady()
+        ? runPythonWasm(codeToRun)
+        : Promise.resolve(runPython(codeToRun));
+      void runAsync.then((res) => {
+        const nextDecls = !res.isError && isAssignOrStmt && !trimmed.startsWith('print(')
+          ? [...tab.replDecls, rawLine]
+          : tab.replDecls;
+        updateTab(tab.id, (t) => ({
+          ...t,
+          replDecls: nextDecls,
+          entries: [
+            ...t.entries,
+            { id: `r_${Date.now()}_${Math.random()}`, prompt: '>>>', command: rawLine, output: res.output },
+          ],
+        }));
+      });
       return;
     }
 
@@ -244,12 +285,20 @@ export function TerminalApp() {
         }));
       } else if (eff.type === 'reboot') {
         rebootSystem();
+      } else if (eff.type === 'lock') {
+        setStage('locked');
       } else if (eff.type === 'runRemoteCode') {
         const src = readFile(res.vfs, eff.filePath) ?? '';
+        const execMode =
+          eff.languageId === 'python' && isPyodideReady()
+            ? 'auto'
+            : eff.languageId === 'python' || eff.languageId === 'sql'
+              ? 'cloud'
+              : settings.compilerMode;
         void executeCodeUniversal({
           filePath: eff.filePath,
           source: src,
-          mode: eff.languageId === 'python' || eff.languageId === 'sql' ? 'cloud' : settings.compilerMode,
+          mode: execMode,
           customServerUrl: settings.customCompilerUrl,
           languageId: eff.languageId,
           runBash: () => '',
@@ -438,7 +487,131 @@ export function TerminalApp() {
         >
           <Plus size={14} />
         </button>
+
+        <div style={{ marginLeft: 'auto', display: 'flex', gap: 4, flexShrink: 0, paddingBottom: 4 }}>
+          <button
+            type="button"
+            onClick={() => setSnippetsOpen((v) => !v)}
+            style={{
+              background: snippetsOpen ? 'rgba(233,84,32,0.28)' : 'rgba(255,255,255,0.08)',
+              border: '1px solid rgba(255,255,255,0.16)',
+              borderRadius: 6,
+              color: '#FBBF24',
+              padding: '3px 7px',
+              fontSize: 11,
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 4,
+            }}
+            title="Comandos favoritos"
+          >
+            <Star size={12} /> Snippets
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              const logText = activeTab.entries
+                .map((en) => [en.prompt ? `${en.prompt} ${en.command || ''}` : '', en.output].filter(Boolean).join('\n'))
+                .join('\n\n');
+              const dest = `/home/ubuntu/Documentos/terminal_${Date.now().toString(36)}.txt`;
+              setVfs((prev) => writeFile(mkdir(prev, '/home/ubuntu/Documentos', true), dest, logText, false));
+              showToast(`Log exportado: ${dest}`);
+            }}
+            style={{
+              background: 'rgba(255,255,255,0.08)',
+              border: '1px solid rgba(255,255,255,0.16)',
+              borderRadius: 6,
+              color: '#93C5FD',
+              padding: '3px 7px',
+              fontSize: 11,
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 4,
+            }}
+            title="Exportar log da sessão para Documentos"
+          >
+            <Download size={12} /> Log
+          </button>
+        </div>
       </div>
+
+      {snippetsOpen && (
+        <div
+          style={{
+            padding: '7px 10px',
+            background: '#220619',
+            borderBottom: '1px solid rgba(255,255,255,0.14)',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 6,
+            flexShrink: 0,
+          }}
+        >
+          <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap' }}>
+            {snippets.map((snip) => (
+              <div
+                key={snip}
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 4,
+                  background: 'rgba(255,255,255,0.09)',
+                  borderRadius: 7,
+                  padding: '2px 6px',
+                }}
+              >
+                <button
+                  type="button"
+                  className="mono"
+                  style={{ background: 'transparent', border: 'none', color: '#E5E7EB', fontSize: 11.5 }}
+                  onClick={() => {
+                    runCommand(snip);
+                    setSnippetsOpen(false);
+                  }}
+                >
+                  {snip}
+                </button>
+                <button
+                  type="button"
+                  style={{ background: 'transparent', border: 'none', color: '#F87171', padding: 1 }}
+                  onClick={() => setSnippets((prev) => prev.filter((s) => s !== snip))}
+                >
+                  <Trash2 size={11} />
+                </button>
+              </div>
+            ))}
+          </div>
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              const clean = newSnippet.trim();
+              if (!clean) return;
+              setSnippets((prev) => (prev.includes(clean) ? prev : [...prev, clean]));
+              setNewSnippet('');
+            }}
+            style={{ display: 'flex', gap: 5 }}
+          >
+            <input
+              className="mono"
+              value={newSnippet}
+              onChange={(e) => setNewSnippet(e.target.value)}
+              placeholder="Novo snippet favorito (ex: ls -lh /home/ubuntu)..."
+              style={{
+                flex: 1,
+                background: '#300A24',
+                color: '#fff',
+                border: '1px solid rgba(255,255,255,0.2)',
+                borderRadius: 6,
+                padding: '4px 8px',
+                fontSize: 16,
+              }}
+            />
+            <button type="submit" className="yaru-btn primary" style={{ padding: '4px 9px', fontSize: 11.5 }}>
+              Salvar
+            </button>
+          </form>
+        </div>
+      )}
 
       {/* GNU nano inline mode */}
       {activeTab.nano ? (
@@ -540,7 +713,23 @@ export function TerminalApp() {
                 )}
                 {entry.output && (
                   <div style={{ color: entry.isBanner ? '#FDE68A' : '#F3F4F6', marginTop: 2 }}>
-                    {entry.output}
+                    {entry.isBanner
+                      ? entry.output
+                      : entry.output.split('\n').map((line, lIdx) => (
+                          <div key={lIdx}>
+                            {colorizeTerminalLine(line).map((tok, tIdx) => (
+                              <span
+                                key={tIdx}
+                                style={{
+                                  color: tok.color,
+                                  fontWeight: tok.bold ? 700 : undefined,
+                                }}
+                              >
+                                {tok.text}
+                              </span>
+                            ))}
+                          </div>
+                        ))}
                   </div>
                 )}
               </div>
@@ -574,7 +763,17 @@ export function TerminalApp() {
                 }}
                 onClick={() => {
                   if (sc.action === 'tab') handleTab();
-                  else if (sc.action === 'up') handleHistoryUp();
+                  else if (sc.action === 'ctrlc') {
+                    updateTab(activeTab.id, (t) => ({
+                      ...t,
+                      replLang: null,
+                      replDecls: [],
+                      entries: [...t.entries, { id: `cc_${Date.now()}`, prompt: promptText, command: `${input}^C`, output: '' }],
+                    }));
+                    setInput('');
+                  } else if (sc.action === 'ctrll') {
+                    updateTab(activeTab.id, (t) => ({ ...t, entries: [] }));
+                  } else if (sc.action === 'up') handleHistoryUp();
                   else if (sc.action === 'down') handleHistoryDown();
                   else if (sc.insert === 'neofetch' || sc.insert === 'ls -la' || sc.insert === 'clear') {
                     runCommand(sc.insert);

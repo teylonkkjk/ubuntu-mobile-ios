@@ -3,11 +3,14 @@ import { evaluateSheetFormula } from '../../apps/DocsApp';
 import { csvToSqlScript } from '../../apps/SqlStudioApp';
 import { APP_STORE_CATALOG, findCatalogApp, normalizeAppUrl } from '../appStoreCatalog';
 import { parseAiAgentActions } from '../aiAgentParser';
+import { colorizeTerminalLine } from '../ansiRender';
+import { decodeEncryptedBackup, encodeEncryptedBackup } from '../cloudSync';
 import { executeCodeUniversal, runCodeSource, runJavaScript, runPython, runSqlLocal } from '../codeRunner';
 import { runDockerCommand } from '../dockerEngine';
-import { exportFullSystemBackup, restoreFullSystemBackup } from '../fullBackup';
+import { BACKUP_STORAGE_KEYS, exportFullSystemBackup, restoreFullSystemBackup } from '../fullBackup';
 import { authenticateBiometric, getDeviceStatus, scheduleNativeNotification } from '../nativeSystem';
 import { computeAdaptiveStreamProfile } from '../remoteAdaptive';
+import { loadTasks } from '../tasksStorage';
 import { decryptVault, encryptVault, generateStrongPassword } from '../vaultCrypto';
 import { bundleLocalHtml } from '../webBundler';
 import { findLanguageByPath, LANGUAGE_CATALOG } from '../remoteCompiler';
@@ -859,5 +862,37 @@ describe('AI Agent parser, Remote PC 4.0 adaptive profile & Native System fallba
     });
     expect(codeRes.isError).toBe(true);
     expect(codeRes.output).not.toMatch(/iPhone|iOS|Apple/i);
+  });
+
+  it('colorizes ANSI escape sequences and semantic terminal lines cleanly', () => {
+    const ansiTokens = colorizeTerminalLine('\x1b[1;32mOK\x1b[0m build /home/ubuntu/app.py');
+    expect(ansiTokens[0]).toEqual({ text: 'OK', color: '#4ADE80', bold: true });
+    expect(ansiTokens.map((t) => t.text).join('')).toBe('OK build /home/ubuntu/app.py');
+
+    const errTokens = colorizeTerminalLine('Error: falha ao conectar');
+    expect(errTokens[0]?.color).toBe('#F87171');
+
+    const okTokens = colorizeTerminalLine('active (running)');
+    expect(okTokens[0]?.color).toBe('#4ADE80');
+
+    const pathTokens = colorizeTerminalLine('salvo em /home/ubuntu/Projetos/app.py!');
+    expect(pathTokens.some((t) => t.text === '/home/ubuntu/Projetos/app.py!' && t.color === '#38BDF8')).toBe(true);
+  });
+
+  it('includes extended OS storage keys in fullBackup, loads default tasks safely, and roundtrips encrypted cloudSync backup', async () => {
+    expect(BACKUP_STORAGE_KEYS).toContain('ubuntu_ai_chats_v2');
+    expect(BACKUP_STORAGE_KEYS).toContain('ubuntu_clipboard_v1');
+    expect(BACKUP_STORAGE_KEYS).toContain('ubuntu_desktop_folders_v1');
+    expect(BACKUP_STORAGE_KEYS).toContain('ubuntu_notifications_v1');
+    expect(BACKUP_STORAGE_KEYS).toContain('ubuntu_terminal_snippets_v1');
+
+    const tasks = loadTasks();
+    expect(Array.isArray(tasks)).toBe(true);
+
+    let vfs = createInitialVfs();
+    vfs = writeFile(vfs, '/home/ubuntu/cloud_check.txt', 'ubuntu-gist-sync-ok');
+    const cipher = await encodeEncryptedBackup(vfs, 'senha-secreta-123');
+    const restored = await decodeEncryptedBackup(cipher, 'senha-secreta-123');
+    expect(readFile(restored.vfs, '/home/ubuntu/cloud_check.txt')).toBe('ubuntu-gist-sync-ok');
   });
 });

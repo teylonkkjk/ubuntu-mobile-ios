@@ -1,6 +1,12 @@
-import { Cpu, Download, Info, Lock, Moon, Palette, RotateCcw, Smartphone, Sun, Upload } from 'lucide-react';
-import { useRef, useState } from 'react';
+import { Cloud, Cpu, Download, Info, Lock, Moon, Palette, RotateCcw, Smartphone, Sun, Upload } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
 import { UbuntuEmblem } from '../components/UbuntuEmblem';
+import {
+  downloadEncryptedBackupFromGist,
+  loadCloudSyncConfig,
+  saveCloudSyncConfig,
+  uploadEncryptedBackupToGist,
+} from '../os/cloudSync';
 import { exportFullSystemBackup, restoreFullSystemBackup } from '../os/fullBackup';
 import { getPyodideStatus, preloadPyodide } from '../os/pyodideRunner';
 import { useUbuntu, YARU_ACCENTS } from '../os/useUbuntuStore';
@@ -13,7 +19,14 @@ export function SettingsApp() {
   const [notice, setNotice] = useState('');
   const [pyStatus, setPyStatus] = useState(() => getPyodideStatus());
   const [pyMsg, setPyMsg] = useState('');
+  const [cloudCfg, setCloudCfg] = useState(() => loadCloudSyncConfig());
+  const [cloudPass, setCloudPass] = useState('');
+  const [cloudBusy, setCloudBusy] = useState(false);
   const backupFileRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    saveCloudSyncConfig(cloudCfg);
+  }, [cloudCfg]);
 
   return (
     <div style={{ flex: 1, overflowY: 'auto', padding: 12, display: 'flex', flexDirection: 'column', gap: 12 }}>
@@ -360,6 +373,103 @@ export function SettingsApp() {
           >
             <Upload size={14} /> Restaurar Tudo
           </button>
+        </div>
+
+        <div
+          style={{
+            marginTop: 6,
+            padding: 9,
+            borderRadius: 10,
+            background: 'rgba(255,255,255,0.04)',
+            border: '1px solid var(--yaru-border)',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 6,
+          }}
+        >
+          <strong style={{ fontSize: 12.5, display: 'flex', alignItems: 'center', gap: 6 }}>
+            <Cloud size={14} color="#38BDF8" /> Sync em Nuvem Criptografado (GitHub Gist)
+          </strong>
+          <div style={{ fontSize: 11.5, color: 'var(--yaru-text-dim)' }}>
+            Salva todo o sistema criptografado (AES-256) em um Gist privado para restaurar após reinstalar o `.ipa`.
+          </div>
+          <input
+            type="password"
+            className="yaru-input mono"
+            style={{ fontSize: 16 }}
+            placeholder="GitHub Token (escopo gist)"
+            value={cloudCfg.token}
+            onChange={(e) => setCloudCfg((c) => ({ ...c, token: e.target.value }))}
+          />
+          <input
+            type="password"
+            className="yaru-input"
+            style={{ fontSize: 16 }}
+            placeholder="Senha para criptografar/descriptografar"
+            value={cloudPass}
+            onChange={(e) => setCloudPass(e.target.value)}
+          />
+          <input
+            className="yaru-input mono"
+            style={{ fontSize: 16 }}
+            placeholder="ID do Gist (preenchido após 1º envio)"
+            value={cloudCfg.gistId}
+            onChange={(e) => setCloudCfg((c) => ({ ...c, gistId: e.target.value }))}
+            autoCapitalize="off"
+          />
+          <div style={{ display: 'flex', gap: 8 }}>
+            <button
+              type="button"
+              className="yaru-btn primary"
+              style={{ flex: 1, fontSize: 11.5 }}
+              disabled={cloudBusy}
+              onClick={async () => {
+                setCloudBusy(true);
+                try {
+                  const res = await uploadEncryptedBackupToGist({
+                    token: cloudCfg.token,
+                    passphrase: cloudPass,
+                    gistId: cloudCfg.gistId,
+                    vfs,
+                  });
+                  setCloudCfg((c) => ({ ...c, gistId: res.gistId, lastSyncAt: Date.now() }));
+                  setNotice(`Enviado à nuvem (${(res.bytes / 1024).toFixed(1)} KB) • Gist ${res.gistId}`);
+                  showToast('Backup salvo na nuvem com AES-256!');
+                } catch (err) {
+                  setNotice(err instanceof Error ? err.message : String(err));
+                } finally {
+                  setCloudBusy(false);
+                }
+              }}
+            >
+              <Upload size={13} /> Enviar Nuvem
+            </button>
+            <button
+              type="button"
+              className="yaru-btn"
+              style={{ flex: 1, fontSize: 11.5 }}
+              disabled={cloudBusy}
+              onClick={async () => {
+                setCloudBusy(true);
+                try {
+                  const res = await downloadEncryptedBackupFromGist({
+                    token: cloudCfg.token,
+                    passphrase: cloudPass,
+                    gistId: cloudCfg.gistId,
+                  });
+                  setVfs(res.vfs);
+                  setNotice(`Sistema restaurado da nuvem (${res.restoredKeys} módulos)!`);
+                  showToast('Backup restaurado da nuvem!');
+                } catch (err) {
+                  setNotice(err instanceof Error ? err.message : String(err));
+                } finally {
+                  setCloudBusy(false);
+                }
+              }}
+            >
+              <Download size={13} /> Restaurar Nuvem
+            </button>
+          </div>
         </div>
       </div>
 

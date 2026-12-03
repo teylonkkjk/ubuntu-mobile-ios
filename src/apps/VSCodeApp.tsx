@@ -636,6 +636,15 @@ export function VSCodeApp({ initialPath }: { initialPath?: string }) {
 
   return (
     <div
+      onKeyDown={(e) => {
+        if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+          e.preventDefault();
+          handleSaveActive();
+        } else if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+          e.preventDefault();
+          void handleRunActive();
+        }
+      }}
       style={{
         flex: 1,
         display: 'flex',
