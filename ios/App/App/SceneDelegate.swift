@@ -973,6 +973,21 @@ public class UbuntuSystemPlugin: CAPPlugin, CAPBridgedPlugin {
 }
 
 class UbuntuBridgeViewController: CAPBridgeViewController {
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        webView?.scrollView.contentInsetAdjustmentBehavior = .never
+    }
+
+    override open func capacitorDidLoad() {
+        super.capacitorDidLoad()
+        bridge?.registerPluginInstance(UbuntuWebViewPlugin())
+        bridge?.registerPluginInstance(UbuntuSystemPlugin())
+    }
+}
+
+final class FullscreenContainerViewController: UIViewController {
+    private let bridgeVC = UbuntuBridgeViewController()
+
     override var prefersStatusBarHidden: Bool {
         true
     }
@@ -985,9 +1000,36 @@ class UbuntuBridgeViewController: CAPBridgeViewController {
         [.top, .bottom]
     }
 
+    override var preferredStatusBarStyle: UIStatusBarStyle {
+        .lightContent
+    }
+
+    override var childForStatusBarHidden: UIViewController? {
+        nil
+    }
+
+    override var childForHomeIndicatorAutoHidden: UIViewController? {
+        nil
+    }
+
+    override var childForScreenEdgesDeferringSystemGestures: UIViewController? {
+        nil
+    }
+
     override func viewDidLoad() {
         super.viewDidLoad()
-        webView?.scrollView.contentInsetAdjustmentBehavior = .never
+        view.backgroundColor = .black
+
+        addChild(bridgeVC)
+        bridgeVC.view.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(bridgeVC.view)
+        NSLayoutConstraint.activate([
+            bridgeVC.view.topAnchor.constraint(equalTo: view.topAnchor),
+            bridgeVC.view.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            bridgeVC.view.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            bridgeVC.view.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+        ])
+        bridgeVC.didMove(toParent: self)
     }
 
     override func viewDidAppear(_ animated: Bool) {
@@ -995,12 +1037,6 @@ class UbuntuBridgeViewController: CAPBridgeViewController {
         setNeedsStatusBarAppearanceUpdate()
         setNeedsUpdateOfHomeIndicatorAutoHidden()
         setNeedsUpdateOfScreenEdgesDeferringSystemGestures()
-    }
-
-    override open func capacitorDidLoad() {
-        super.capacitorDidLoad()
-        bridge?.registerPluginInstance(UbuntuWebViewPlugin())
-        bridge?.registerPluginInstance(UbuntuSystemPlugin())
     }
 }
 
@@ -1011,7 +1047,7 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         guard let windowScene = scene as? UIWindowScene else { return }
 
         window = UIWindow(windowScene: windowScene)
-        window?.rootViewController = UbuntuBridgeViewController()
+        window?.rootViewController = FullscreenContainerViewController()
         window?.makeKeyAndVisible()
 
         SceneDelegateProxy.shared.scene(scene, willConnectTo: session, options: connectionOptions)
