@@ -132,7 +132,7 @@ export function InstallerApp() {
 
         updateSettings({
           userName: userName.trim() || 'ubuntu',
-          hostname: hostname.trim() || 'ubuntu-iphone',
+          hostname: hostname.trim() || 'ubuntu-mobile',
           lockPin: lockPin.trim() || null,
           theme,
           accentColor,

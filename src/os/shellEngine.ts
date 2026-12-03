@@ -254,7 +254,7 @@ function runSingleCommand(
       } else if (rest.includes('-r')) {
         outLines.push(ISO_DATA.kernelVersion);
       } else if (rest.includes('-m')) {
-        outLines.push('aarch64 (iOS Host) / amd64 ISO manifest');
+        outLines.push('aarch64');
       } else {
         outLines.push('Linux');
       }
@@ -277,7 +277,7 @@ function runSingleCommand(
         `        \`:+ssssssssssssssssss+:\`           ----------------------`,
         `      -+ssssssssssssssssssyyssss+-         SO: Ubuntu 26.04.1 LTS (Resolute Raccoon)`,
         `    .ossssssssssssssssssdMMMNysssso.       Base ISO: ${ISO_DATA.sourceIso} (${ISO_DATA.isoSizeMB} MB)`,
-        `   /ssssssssssshdmmNNmmyNMMMMhssssss/      Host: Apple iPhone (iOS ARM64)`,
+        `   /ssssssssssshdmmNNmmyNMMMMhssssss/      Host: Ubuntu ARM64 Mobile Workstation`,
         `  +ssssssssshmydMMMMMMMNddddyssssssss+     Kernel: Linux ${ISO_DATA.kernelVersion}`,
         ` /sssssssshNMMMyhhyyyyhmNMMMNhssssssss/    Pacotes: ${totalPkgs} (dpkg ISO + ${installedExtra.length} extras)`,
         `.ssssssssdMMMNhsssssssssshNMMMdssssssss.   Shell: bash ${ISO_DATA.bashVersion}`,
@@ -302,7 +302,7 @@ function runSingleCommand(
       const usedKb = Math.max(128, Math.ceil(stats.bytes / 1024));
       outLines.push(
         'Filesystem      Size  Used Avail Use% Mounted on',
-        `/dev/ios-vfs     32G  ${usedKb}K   32G   1% /`,
+        `/dev/ubuntu-vfs  32G  ${usedKb}K   32G   1% /`,
         `minimal.squashfs 3.2G  3.2G     0 100% /rofs (${ISO_DATA.squashfsInodes} inodes)`,
       );
       break;

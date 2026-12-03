@@ -71,7 +71,7 @@ export function createDefaultSystemState(): SystemServicesState {
       },
       {
         name: 'NetworkManager.service',
-        description: 'Network Manager (Wi-Fi / Celular iOS Bridge)',
+        description: 'Network Manager (Wi-Fi / Dados Móveis)',
         status: 'active',
         enabled: true,
         memoryMB: 42,
@@ -286,7 +286,7 @@ export function runSystemctl(args: string[]): string {
   if (sub === 'status' && !unitRaw) {
     const activeCount = state.services.filter((s) => s.status === 'active').length;
     return [
-      `● ubuntu-iphone`,
+      `● ubuntu-mobile`,
       `    State: running`,
       `    Units: ${state.services.length} loaded (${activeCount} active)`,
       `   Kernel: ${ISO_DATA.kernelVersion}`,
@@ -517,7 +517,7 @@ export function runJournalctl(args: string[]): string {
   const slice = filtered.slice(-limit);
   if (slice.length === 0) return '-- No entries --';
   return slice
-    .map((e) => `${e.ts} ubuntu-iphone ${e.unit}[${e.level.toUpperCase()}]: ${e.message}`)
+    .map((e) => `${e.ts} ubuntu-mobile ${e.unit}[${e.level.toUpperCase()}]: ${e.message}`)
     .join('\n');
 }
 
@@ -557,11 +557,11 @@ export function runCrontab(args: string[]): string {
 
 export function getDmesgOutput(uptimeSec: number): string {
   return [
-    `[    0.000000] Booting Linux on physical CPU 0x0000000000 (ARM64 iPhone Host)`,
+    `[    0.000000] Booting Linux on physical CPU 0x0000000000 (ARM64 Workstation)`,
     `[    0.000000] Linux version ${ISO_DATA.kernelVersion} (${ISO_DATA.distroName})`,
-    `[    0.142108] Memory: 8388608K/8388608K available (Apple Silicon A-Series Mobile Bridge)`,
+    `[    0.142108] Memory: 8388608K/8388608K available (ARM64 Unified Memory)`,
     `[    0.491022] squashfs: version 4.0 (${ISO_DATA.squashfsInodes} inodes mounted read-only)`,
-    `[    0.812440] EXT4-fs (ios-vfs): mounted filesystem with ordered data mode (IndexedDB)`,
+    `[    0.812440] EXT4-fs (ubuntu-vfs): mounted filesystem with ordered data mode (IndexedDB)`,
     `[    1.104912] systemd[1]: systemd ${ISO_DATA.systemdVersion} running in system mode`,
     `[    1.884201] wlan0: link becomes ready (1000Mb/s mobile bridge)`,
     `[${uptimeSec.toFixed(6).padStart(12, ' ')}] ubuntu-mobile: system healthy, ${ISO_DATA.totalPackages} ISO packages indexed`,

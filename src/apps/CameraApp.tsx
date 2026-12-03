@@ -93,7 +93,7 @@ export function CameraApp() {
   const startLiveCamera = async () => {
     try {
       if (!navigator.mediaDevices?.getUserMedia) {
-        setStatus('Preview ao vivo indisponível aqui; use o botão "Tirar Foto (iPhone)".');
+        setStatus('Preview ao vivo indisponível aqui; use o botão "Tirar Foto".');
         return;
       }
       const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
@@ -105,7 +105,7 @@ export function CameraApp() {
       setLiveOn(true);
       setStatus(null);
     } catch {
-      setStatus('Permissão da câmera web recusada. Use "Tirar Foto (iPhone)" abaixo.');
+      setStatus('Permissão da câmera web recusada. Use "Tirar Foto" abaixo.');
     }
   };
 
@@ -226,7 +226,7 @@ export function CameraApp() {
                 style={{ padding: '12px 14px', justifyContent: 'center', fontSize: 14 }}
                 onClick={() => fileCaptureRef.current?.click()}
               >
-                <Camera size={18} /> Tirar Foto (Câmera Nativa iPhone)
+                <Camera size={18} /> Tirar Foto (Câmera)
               </button>
 
               {!liveOn ? (

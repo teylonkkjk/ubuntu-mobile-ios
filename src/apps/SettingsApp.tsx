@@ -139,7 +139,7 @@ export function SettingsApp() {
             <input
               className="yaru-input"
               value={settings.hostname}
-              onChange={(e) => updateSettings({ hostname: e.target.value || 'ubuntu-iphone' })}
+              onChange={(e) => updateSettings({ hostname: e.target.value || 'ubuntu-mobile' })}
             />
           </div>
         </div>
@@ -263,11 +263,11 @@ export function SettingsApp() {
         </button>
       </div>
 
-      {/* Backup Completo Sideloadly */}
+      {/* Backup Completo */}
       <div className="yaru-card" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-        <strong style={{ fontSize: 14 }}>Backup Completo do Sistema (Sideloadly)</strong>
+        <strong style={{ fontSize: 14 }}>Backup Completo do Sistema</strong>
         <div style={{ fontSize: 12, color: 'var(--yaru-text-dim)' }}>
-          Salva todo o /home/ubuntu, apps instalados, favoritos, tarefas e cofre criptografado em 1 arquivo para restaurar após renovar o app no Sideloadly.
+          Salva todo o /home/ubuntu, apps instalados, favoritos, tarefas e cofre criptografado em 1 arquivo para restaurar em qualquer dispositivo.
         </div>
         <input
           ref={backupFileRef}
@@ -300,7 +300,7 @@ export function SettingsApp() {
             onClick={() => {
               const json = exportFullSystemBackup(vfs);
               void exportFileToIphone('ubuntu-26.04-full-backup.json', json);
-              setNotice('Backup completo exportado para o iPhone!');
+              setNotice('Backup completo exportado!');
             }}
           >
             <Download size={14} /> Exportar Tudo

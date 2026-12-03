@@ -71,7 +71,7 @@ const APP_TITLES: Record<AppId, string> = {
 
 const DEFAULT_SETTINGS: UbuntuSettings = {
   userName: 'ubuntu',
-  hostname: 'ubuntu-iphone',
+  hostname: 'ubuntu-mobile',
   theme: 'dark',
   accentColor: '#E95420',
   wallpaperId: ISO_DATA.wallpapers[0]?.id || 'resolute-dark',

@@ -103,7 +103,7 @@ describe('Linux VFS & Bash 5.3 shell engine', () => {
       vfs,
       cwd: '/home/ubuntu',
       userName: 'ubuntu',
-      hostname: 'ubuntu-iphone',
+      hostname: 'ubuntu-mobile',
       history: [],
       installedExtra: [],
       uptimeSec: 90,
@@ -112,9 +112,10 @@ describe('Linux VFS & Bash 5.3 shell engine', () => {
     const neo = executeShellLine('neofetch', ctx);
     expect(neo.output).toContain('Resolute Raccoon');
     expect(neo.output).toContain(String(ISO_DATA.squashfsInodes));
+    expect(neo.output).not.toMatch(/Apple|iPhone|iOS/i);
 
     const py = executeShellLine('python3 ola.py', ctx);
-    expect(py.output).toContain('Ubuntu 26.04 Resolute Raccoon rodando em: iPhone 16');
+    expect(py.output).toContain('Ubuntu 26.04 Resolute Raccoon rodando em: Ubuntu ARM64');
 
     const js = executeShellLine('node Projetos/app.js', ctx);
     expect(js.output).toContain('2 + 2 = 4');
@@ -590,9 +591,11 @@ describe('Linux permissions, Trash, systemd, UFW, journalctl and Unix utilities'
 
     expect(executeShellLine('ufw allow 8080/tcp', ctx).output).toContain('8080/tcp');
     expect(executeShellLine('ufw status numbered', ctx).output).toContain('8080/tcp');
-    expect(executeShellLine('journalctl -n 5', ctx).output).toContain('ubuntu-iphone');
+    expect(executeShellLine('journalctl -n 5', ctx).output).toContain('ubuntu-mobile');
     expect(executeShellLine('crontab -l', ctx).output).toContain('apt update');
-    expect(executeShellLine('dmesg', ctx).output).toContain('ARM64');
+    const dmesgOut = executeShellLine('dmesg', ctx).output;
+    expect(dmesgOut).toContain('ARM64');
+    expect(dmesgOut).not.toMatch(/Apple|iPhone|iOS/i);
 
     const userRes = executeShellLine('sudo useradd dev', ctx);
     expect(userRes.output).toContain("Usuário 'dev' criado");

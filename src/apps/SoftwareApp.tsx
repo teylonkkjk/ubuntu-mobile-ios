@@ -306,7 +306,7 @@ export function SoftwareApp() {
                     value={newAppMode}
                     onChange={(e) => setNewAppMode(e.target.value as 'native' | 'embed')}
                   >
-                    <option value="native">Motor Nativo iOS (Recomendado — abre 100% dos sites)</option>
+                    <option value="native">Motor Web Ubuntu (Recomendado — abre 100% dos sites)</option>
                     <option value="embed">Janela Interna Ubuntu (Embed)</option>
                   </select>
                 </>
@@ -636,7 +636,7 @@ export function SoftwareApp() {
                 </div>
                 <div>
                   <strong style={{ fontSize: 14 }}>Chromium Ubuntu</strong>
-                  <div style={{ fontSize: 11.5, color: '#22C55E' }}>Navegador Nativo iOS (abre 100% dos sites)</div>
+                  <div style={{ fontSize: 11.5, color: '#22C55E' }}>Navegador Próprio Ubuntu (abre 100% dos sites)</div>
                 </div>
               </div>
               <button type="button" className="yaru-btn primary" onClick={() => openApp('firefox')}>
@@ -702,7 +702,7 @@ export function SoftwareApp() {
                 </div>
                 <div>
                   <strong style={{ fontSize: 14 }}>Galeria & Leitor PDF</strong>
-                  <div style={{ fontSize: 11.5, color: '#22C55E' }}>Fotos do iPhone, PDFs e Wallpapers ISO</div>
+                  <div style={{ fontSize: 11.5, color: '#22C55E' }}>Fotos, PDFs e Wallpapers ISO</div>
                 </div>
               </div>
               <button type="button" className="yaru-btn" onClick={() => openApp('gallery')}>

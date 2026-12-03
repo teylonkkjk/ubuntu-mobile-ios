@@ -289,7 +289,7 @@ export function runGitCommand(
       const hash = shortHash(`${Date.now()}_${message}_${repo.commits.length}`);
       const commit: GitCommit = {
         hash,
-        author: `${author} <${author}@ubuntu-iphone>`,
+        author: `${author} <${author}@ubuntu-mobile>`,
         message,
         timestamp: new Date().toISOString(),
         parent,

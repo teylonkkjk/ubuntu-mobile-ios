@@ -178,7 +178,7 @@ export function FilesApp({ initialPath }: { initialPath?: string }) {
         const result = typeof reader.result === 'string' ? reader.result : '';
         const destPath = normalizePath(file.name, targetDir);
         setVfs((prev) => writeFile(mkdir(prev, targetDir, true), destPath, result, false));
-        flashMsg(`Importado do iPhone: ${destPath}`);
+        flashMsg(`Arquivo importado: ${destPath}`);
       };
       if (isBinary) reader.readAsDataURL(file);
       else reader.readAsText(file);
@@ -189,7 +189,7 @@ export function FilesApp({ initialPath }: { initialPath?: string }) {
     const homeNode = getNode(vfs, '/home/ubuntu');
     if (!homeNode) return;
     void exportFileToIphone('ubuntu-26.04-backup.json', JSON.stringify(homeNode, null, 2));
-    flashMsg('Backup /home/ubuntu exportado para o iPhone.');
+    flashMsg('Backup /home/ubuntu exportado.');
   };
 
   const handleRestoreBackup = (filesList: FileList | null) => {
@@ -291,7 +291,7 @@ export function FilesApp({ initialPath }: { initialPath?: string }) {
           style={{ padding: '5px 9px', fontSize: 11.5, flexShrink: 0 }}
           onClick={() => fileInputRef.current?.click()}
         >
-          <Upload size={13} /> Importar do iPhone
+          <Upload size={13} /> Importar Arquivo
         </button>
         <button
           type="button"
@@ -507,7 +507,7 @@ export function FilesApp({ initialPath }: { initialPath?: string }) {
           <div style={{ textAlign: 'center', color: 'var(--yaru-text-dim)', padding: 28, fontSize: 13 }}>
             {inTrash
               ? 'Lixeira vazia.'
-              : 'Pasta vazia. Use "Importar do iPhone" acima ou crie um arquivo novo.'}
+              : 'Pasta vazia. Use "Importar Arquivo" acima ou crie um arquivo novo.'}
           </div>
         ) : (
           items.map((item) => {
@@ -665,7 +665,7 @@ export function FilesApp({ initialPath }: { initialPath?: string }) {
                       const raw = readFile(vfs, fullPath) ?? '';
                       void exportFileToIphone(item.name, raw);
                     }}
-                    title="Exportar para iPhone"
+                    title="Exportar arquivo"
                   >
                     <Download size={13} color="#60A5FA" />
                   </button>

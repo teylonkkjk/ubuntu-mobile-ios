@@ -49,9 +49,9 @@ export function WebAppRunner({ customAppId }: { customAppId?: string }) {
               className="yaru-btn primary"
               style={{ padding: '4px 8px', fontSize: 11.5 }}
               onClick={() => void openUrlNative(app.target)}
-              title="Abrir no Safari WebView nativo (tela cheia)"
+              title="Abrir no Motor Web Ubuntu (tela cheia)"
             >
-              <ExternalLink size={12} /> Nativo
+              <ExternalLink size={12} /> Web Nativo
             </button>
           )}
           <button
@@ -118,7 +118,7 @@ export function WebAppRunner({ customAppId }: { customAppId?: string }) {
               style={{ padding: '2px 8px', fontSize: 11 }}
               onClick={() => void openUrlNative(app.target)}
             >
-              Abrir Nativo iOS
+              Abrir Tela Cheia
             </button>
           </div>
           <iframe

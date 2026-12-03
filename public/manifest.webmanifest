@@ -1,0 +1,22 @@
+{
+  "name": "Ubuntu 26.04.1 LTS",
+  "short_name": "Ubuntu 26.04",
+  "description": "Ubuntu 26.04.1 LTS (Resolute Raccoon) Standalone OS",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#000000",
+  "theme_color": "#300A24",
+  "icons": [
+    {
+      "src": "./icons/apple-touch-icon.png",
+      "sizes": "180x180",
+      "type": "image/png"
+    },
+    {
+      "src": "./favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ]
+}

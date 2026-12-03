@@ -1,9 +1,9 @@
-import { Cpu, HardDrive, Info, Laptop, Terminal } from 'lucide-react';
+import { Cpu, HardDrive, Info, Terminal } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { ISO_DATA } from '../os/vfs';
 import { useUbuntu } from '../os/useUbuntuStore';
 
-type GrubEntryId = 'ubuntu-desktop' | 'ubuntu-installer' | 'ubuntu-tty' | 'utm-info' | 'ios-return';
+type GrubEntryId = 'ubuntu-desktop' | 'ubuntu-tty' | 'ubuntu-installer' | 'ubuntu-advanced';
 
 interface GrubEntry {
   id: GrubEntryId;
@@ -14,13 +14,8 @@ interface GrubEntry {
 const GRUB_ENTRIES: GrubEntry[] = [
   {
     id: 'ubuntu-desktop',
-    label: '*Ubuntu 26.04.1 LTS (Resolute Raccoon) — Desktop GNOME',
-    sub: `Kernel ${ISO_DATA.kernelVersion} • Firefox + Yaru ${ISO_DATA.yaruVersion} • 25 Linguagens + VS Code`,
-  },
-  {
-    id: 'ubuntu-installer',
-    label: 'Instalar Ubuntu 26.04.1 LTS (Assistente Oficial)',
-    sub: 'Configura conta, disco, Firefox, VS Code, compiladores e tema Yaru',
+    label: '*Ubuntu 26.04.1 LTS (Resolute Raccoon) — GNOME 50.1 Desktop',
+    sub: `Kernel ${ISO_DATA.kernelVersion} • Chromium + Yaru ${ISO_DATA.yaruVersion} • 25 Linguagens + VS Code`,
   },
   {
     id: 'ubuntu-tty',
@@ -28,25 +23,25 @@ const GRUB_ENTRIES: GrubEntry[] = [
     sub: 'Inicia direto no Bash 5.3 + Compiladores (gcc, g++, rustc, go, python3)',
   },
   {
-    id: 'utm-info',
-    label: 'Linux Real Completo no iPhone (VM ARM64 via UTM SE / iSH)',
-    sub: 'Guia técnico: Dual Boot de hardware vs Máquina Virtual ARM64 no iOS',
+    id: 'ubuntu-installer',
+    label: 'Instalar / Reconfigurar Ubuntu 26.04.1 LTS (Ubiquity)',
+    sub: 'Configura conta, disco, navegador Chromium, VS Code, compiladores e tema Yaru',
   },
   {
-    id: 'ios-return',
-    label: 'Apple iOS (Firmware / Sistema Principal do iPhone)',
-    sub: 'Sobre alternar entre o iOS e o ambiente Ubuntu no aparelho',
+    id: 'ubuntu-advanced',
+    label: 'Opções Avançadas para Ubuntu 26.04.1 LTS (Kernel / SquashFS)',
+    sub: 'Inspecionar manifesto ISO, parâmetros de boot ARM64 e integridade do sistema',
   },
 ];
 
 export function GrubScreen() {
   const { setStage, setBootTarget } = useUbuntu();
   const [selected, setSelected] = useState<GrubEntryId>('ubuntu-desktop');
-  const [countdown, setCountdown] = useState<number | null>(5);
-  const [infoModal, setInfoModal] = useState<'utm-info' | 'ios-return' | null>(null);
+  const [countdown, setCountdown] = useState<number | null>(4);
+  const [diagOpen, setDiagOpen] = useState(false);
 
   useEffect(() => {
-    if (countdown === null || infoModal !== null) return;
+    if (countdown === null || diagOpen) return;
     if (countdown <= 0) {
       setBootTarget('desktop');
       setStage('booting');
@@ -56,7 +51,7 @@ export function GrubScreen() {
       setCountdown((c) => (c === null ? null : c - 1));
     }, 1000);
     return () => window.clearTimeout(timer);
-  }, [countdown, infoModal, setBootTarget, setStage]);
+  }, [countdown, diagOpen, setBootTarget, setStage]);
 
   const bootEntry = (id: GrubEntryId) => {
     setCountdown(null);
@@ -71,7 +66,7 @@ export function GrubScreen() {
       setBootTarget('terminal');
       setStage('booting');
     } else {
-      setInfoModal(id);
+      setDiagOpen(true);
     }
   };
 
@@ -92,7 +87,7 @@ export function GrubScreen() {
       onClick={() => setCountdown(null)}
     >
       <div style={{ textAlign: 'center', fontSize: 13.5, color: '#D1D5DB', letterSpacing: 0.4 }}>
-        GNU GRUB version 2.12 (Ubuntu 26.04 Mobile Loader)
+        GNU GRUB version 2.12 (Ubuntu 26.04.1 LTS Standalone)
       </div>
 
       <div
@@ -133,46 +128,34 @@ export function GrubScreen() {
         })}
       </div>
 
-      {infoModal === 'utm-info' && (
+      {diagOpen && (
         <div
           style={{
-            border: '1px solid #3B82F6',
-            background: '#0F172A',
+            border: '1px solid #E95420',
+            background: '#111827',
             borderRadius: 8,
             padding: 14,
             display: 'flex',
             flexDirection: 'column',
-            gap: 10,
-            fontFamily: 'system-ui, sans-serif',
-            fontSize: 13,
+            gap: 8,
+            fontSize: 12,
             lineHeight: 1.5,
           }}
         >
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 700, color: '#60A5FA' }}>
-            <Cpu size={17} /> Dual Boot no iPhone 14 vs VM Linux Real
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 700, color: '#FB923C' }}>
+            <Cpu size={16} /> Diagnóstico de Boot Ubuntu Linux
           </div>
-          <p style={{ margin: 0, color: '#E5E7EB' }}>
-            <strong>Por que Dual Boot real na inicialização do iPhone não é possível:</strong> o chip Apple A15 do iPhone 14 possui{' '}
-            <strong>Secure Boot criptográfico travado pela Apple</strong> — nenhum app (mesmo via Sideloadly) consegue alterar partições de boot ou carregar um kernel Linux bare-metal fora do iOS.
-          </p>
-          <p style={{ margin: 0, color: '#CBD5E1' }}>
-            <strong>Como rodar um Ubuntu/Linux 100% real (com apt nativo) dentro do iOS:</strong>
-          </p>
-          <ul style={{ margin: 0, paddingLeft: 18, color: '#93C5FD' }}>
-            <li>
-              <strong>UTM SE (grátis na App Store):</strong> emulador QEMU oficial sem jailbreak; baixe uma imagem <em>Ubuntu Server ARM64</em> e rode o Linux completo em VM.
-            </li>
-            <li>
-              <strong>iSH Shell (grátis na App Store):</strong> terminal Alpine Linux completo em user-mode com <code>apk</code> real no iPhone.
-            </li>
-          </ul>
+          <div>Distro: {ISO_DATA.releaseInfo}</div>
+          <div>Kernel: Linux {ISO_DATA.kernelVersion} aarch64 SMP</div>
+          <div>SquashFS: {ISO_DATA.squashfsInodes.toLocaleString('pt-BR')} inodes • {ISO_DATA.totalPackages} pacotes</div>
+          <div>systemd: {ISO_DATA.systemdVersion} • Bash: {ISO_DATA.bashVersion}</div>
           <div style={{ display: 'flex', gap: 8, marginTop: 4 }}>
             <button
               type="button"
               onClick={() => bootEntry('ubuntu-desktop')}
               style={{
                 flex: 1,
-                padding: '10px 12px',
+                padding: '9px 12px',
                 borderRadius: 6,
                 border: 'none',
                 background: '#E95420',
@@ -181,13 +164,13 @@ export function GrubScreen() {
                 cursor: 'pointer',
               }}
             >
-              Iniciar Ubuntu 26.04 Mobile
+              Iniciar Sistema Normalmente
             </button>
             <button
               type="button"
-              onClick={() => setInfoModal(null)}
+              onClick={() => setDiagOpen(false)}
               style={{
-                padding: '10px 12px',
+                padding: '9px 12px',
                 borderRadius: 6,
                 border: '1px solid #4B5563',
                 background: '#1F2937',
@@ -198,46 +181,6 @@ export function GrubScreen() {
               Fechar
             </button>
           </div>
-        </div>
-      )}
-
-      {infoModal === 'ios-return' && (
-        <div
-          style={{
-            border: '1px solid #10B981',
-            background: '#0B1B17',
-            borderRadius: 8,
-            padding: 14,
-            display: 'flex',
-            flexDirection: 'column',
-            gap: 10,
-            fontFamily: 'system-ui, sans-serif',
-            fontSize: 13,
-            lineHeight: 1.5,
-          }}
-        >
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 700, color: '#34D399' }}>
-            <Laptop size={17} /> Apple iOS sempre ativo
-          </div>
-          <p style={{ margin: 0, color: '#E5E7EB' }}>
-            O iOS continua rodando embaixo deste app. Para voltar para a tela inicial do iPhone a qualquer momento, basta{' '}
-            <strong>deslizar o dedo de baixo para cima</strong> (barra inicial do iPhone).
-          </p>
-          <button
-            type="button"
-            onClick={() => bootEntry('ubuntu-desktop')}
-            style={{
-              padding: '10px 12px',
-              borderRadius: 6,
-              border: 'none',
-              background: '#10B981',
-              color: '#06281E',
-              fontWeight: 700,
-              cursor: 'pointer',
-            }}
-          >
-            Entendi — Iniciar Ubuntu Desktop
-          </button>
         </div>
       )}
 

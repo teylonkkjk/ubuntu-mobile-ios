@@ -1,5 +1,11 @@
 import { Browser } from '@capacitor/browser';
-import { Capacitor } from '@capacitor/core';
+import { Capacitor, registerPlugin } from '@capacitor/core';
+
+interface UbuntuWebViewPluginApi {
+  open(options: { url: string; title?: string }): Promise<void>;
+}
+
+const UbuntuWebView = registerPlugin<UbuntuWebViewPluginApi>('UbuntuWebView');
 
 export async function openUrlNative(rawUrl: string, toolbarColor = '#1E293B'): Promise<void> {
   const url = rawUrl.trim();
@@ -11,12 +17,17 @@ export async function openUrlNative(rawUrl: string, toolbarColor = '#1E293B'): P
   }
 
   if (Capacitor.isNativePlatform()) {
-    await Browser.open({
-      url,
-      toolbarColor,
-      presentationStyle: 'popover',
-    });
-    return;
+    try {
+      await UbuntuWebView.open({ url });
+      return;
+    } catch {
+      await Browser.open({
+        url,
+        toolbarColor,
+        presentationStyle: 'popover',
+      });
+      return;
+    }
   }
 
   window.open(url, '_blank', 'noopener,noreferrer');

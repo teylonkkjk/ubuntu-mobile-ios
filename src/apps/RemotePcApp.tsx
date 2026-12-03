@@ -374,7 +374,7 @@ export function RemotePcApp() {
         contentBase64: contentToBase64(raw),
       });
       const body = res.data as { savedPath?: string };
-      setStatusMsg(`Enviado para ${body.savedPath || 'Desktop\\Recebidos-iPhone'}`);
+      setStatusMsg(`Enviado para ${body.savedPath || 'Desktop\\Recebidos-Ubuntu'}`);
       showToast(`Enviado ${filename} ao notebook!`);
     } catch (err) {
       setStatusMsg(`Erro ao enviar: ${err instanceof Error ? err.message : String(err)}`);
@@ -654,7 +654,7 @@ export function RemotePcApp() {
 
           <div className="yaru-card" style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
             <strong style={{ fontSize: 12.5, display: 'flex', alignItems: 'center', gap: 5 }}>
-              <Clipboard size={13} /> Clipboard Sincronizado (PC ↔ iPhone)
+              <Clipboard size={13} /> Clipboard Sincronizado (PC ↔ Ubuntu)
             </strong>
             <div style={{ display: 'flex', gap: 6 }}>
               <input

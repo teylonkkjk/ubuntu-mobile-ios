@@ -314,9 +314,9 @@ export function ChromiumApp({ initialPath }: { initialPath?: string }) {
               <Compass size={26} color="#fff" />
             </div>
             <div>
-              <strong style={{ fontSize: 15 }}>Chromium Ubuntu (Motor Web Nativo iOS)</strong>
+              <strong style={{ fontSize: 15 }}>Chromium Ubuntu (Navegador Independente)</strong>
               <div style={{ fontSize: 12, color: '#BAE6FD', marginTop: 2 }}>
-                Qualquer site abre completo via Safari WebView nativo (login, vídeos, YouTube, Instagram e apps web).
+                Motor web próprio integrado ao Ubuntu Desktop — abre 100% dos sites (login, vídeos, YouTube, Instagram e apps web).
               </div>
             </div>
           </div>

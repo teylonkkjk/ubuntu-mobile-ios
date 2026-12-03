@@ -104,7 +104,7 @@ export function MediaPlayerApp({ initialPath }: { initialPath?: string }) {
         <div className="yaru-card" style={{ textAlign: 'center', padding: 24, display: 'flex', flexDirection: 'column', gap: 8 }}>
           <div style={{ fontSize: 13.5, fontWeight: 600 }}>Nenhum arquivo .mp3 / .wav / .mp4 em /home/ubuntu</div>
           <div style={{ fontSize: 12, color: 'var(--yaru-text-dim)' }}>
-            Toque em "Importar Áudio/Vídeo" para reproduzir músicas ou vídeos do seu iPhone aqui dentro.
+            Toque em "Importar Áudio/Vídeo" para reproduzir músicas ou vídeos aqui dentro.
           </div>
         </div>
       )}

@@ -44,7 +44,7 @@ export function MonitorApp() {
       <div className="yaru-card">
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
           <strong style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 14 }}>
-            <Cpu size={16} color="var(--yaru-accent)" /> CPU (ARM64 iOS Host)
+            <Cpu size={16} color="var(--yaru-accent)" /> CPU (ARM64 64-bit)
           </strong>
           <strong className="mono">{curCpu}%</strong>
         </div>

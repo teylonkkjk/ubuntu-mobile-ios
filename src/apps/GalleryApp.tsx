@@ -126,7 +126,7 @@ export function GalleryApp({ initialPath }: { initialPath?: string }) {
           className="yaru-btn"
           style={{ fontSize: 12 }}
           onClick={() => importRef.current?.click()}
-          title="Importar foto ou PDF do iPhone"
+          title="Importar foto ou PDF"
         >
           <Upload size={14} /> Importar
         </button>
@@ -328,7 +328,7 @@ export function GalleryApp({ initialPath }: { initialPath?: string }) {
             <div className="yaru-card" style={{ textAlign: 'center', padding: 24, display: 'flex', flexDirection: 'column', gap: 10 }}>
               <div style={{ fontSize: 13.5, fontWeight: 600 }}>Nenhuma foto ou PDF importado em /home/ubuntu</div>
               <div style={{ fontSize: 12, color: 'var(--yaru-text-dim)' }}>
-                Toque em "Importar" para trazer fotos, capturas de tela ou PDFs do iPhone para o Ubuntu.
+                Toque em "Importar" para trazer fotos, capturas de tela ou PDFs para o Ubuntu.
               </div>
               <button type="button" className="yaru-btn primary" style={{ alignSelf: 'center' }} onClick={() => importRef.current?.click()}>
                 <Upload size={14} /> Importar Foto / PDF

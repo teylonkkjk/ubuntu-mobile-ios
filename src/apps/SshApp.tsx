@@ -10,6 +10,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
+import { openUrlNative } from '../os/nativeBrowser';
 
 const SSH_PROFILES_KEY = 'ubuntu_ssh_profiles_v1';
 
@@ -218,7 +219,7 @@ export function SshApp({ initialPath }: { initialPath?: string }) {
             2. Digite o IP + porta abaixo (ex: <code>http://192.168.1.10:7681</code>) no modo <strong>Web Terminal (ttyd)</strong>.
           </div>
           <div>
-            3. Você terá o terminal root/usuário real do Linux com <code>apt</code>, <code>docker</code>, <code>git</code> e tudo aberto direto aqui no iPhone.
+            3. Você terá o terminal root/usuário real do Linux com <code>apt</code>, <code>docker</code>, <code>git</code> e tudo aberto direto no Ubuntu Mobile.
           </div>
         </div>
       )}
@@ -317,9 +318,9 @@ export function SshApp({ initialPath }: { initialPath?: string }) {
               type="button"
               className="yaru-btn"
               style={{ padding: '3px 8px', fontSize: 11 }}
-              onClick={() => window.open(active.endpointUrl, '_blank')}
+              onClick={() => void openUrlNative(active.endpointUrl)}
             >
-              <ExternalLink size={11} /> Safari
+              <ExternalLink size={11} /> Abrir Web
             </button>
           </div>
           <iframe

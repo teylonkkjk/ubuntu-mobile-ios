@@ -45,7 +45,7 @@ df -h
 
   const helloPy = `# Exemplo Python (${ISO_DATA.pythonVersion} na ISO)
 import math
-nome = "iPhone 16"
+nome = "Ubuntu ARM64"
 print("Ubuntu 26.04 Resolute Raccoon rodando em:", nome)
 print("Raiz de 2604 =", round(math.sqrt(2604), 4))
 for i in [1, 2, 3]:
@@ -102,7 +102,7 @@ Média Preço,=AVG(B2:B4),,
 <body>
   <div class="card">
     <h2>Ubuntu 26.04 Mobile Web</h2>
-    <p id="msg">HTML + CSS + JS rodando ao vivo no seu iPhone.</p>
+    <p id="msg">HTML + CSS + JS rodando ao vivo no Ubuntu Mobile.</p>
     <button onclick="document.getElementById('msg').textContent = 'Clique detectado: ' + new Date().toLocaleTimeString()">Testar Interação</button>
   </div>
 </body>
@@ -145,7 +145,7 @@ SELECT COUNT(*) AS total_linguagens FROM linguagens;
         '-rw-r--r--',
         'root',
       ),
-      hostname: makeFile('hostname', 'ubuntu-iphone\n', '-rw-r--r--', 'root'),
+      hostname: makeFile('hostname', 'ubuntu-mobile\n', '-rw-r--r--', 'root'),
       passwd: makeFile(
         'passwd',
         'root:x:0:0:root:/root:/bin/bash\nubuntu:x:1000:1000:Ubuntu Mobile,,,:/home/ubuntu:/bin/bash\n',
