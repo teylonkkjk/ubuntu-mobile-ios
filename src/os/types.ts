@@ -61,9 +61,25 @@ export type AppId =
   | 'docker'
   | 'ai'
   | 'nettools'
-  | 'games';
+  | 'games'
+  | 'automations'
+  | 'wallet'
+  | 'habits'
+  | 'reader'
+  | 'contacts'
+  | 'sensors'
+  | 'rss'
+  | 'scripthub';
 
 export type WorkspaceId = 1 | 2 | 3;
+
+export type DashboardWidgetId = 'clock' | 'weather' | 'hardware' | 'notes' | 'remote' | 'music';
+
+export interface LiveActivityState {
+  kind: 'timer' | 'music' | 'recording' | 'remote';
+  label: string;
+  appId: AppId;
+}
 
 export type CustomAppCategory = 'social' | 'media' | 'ai' | 'dev' | 'tools' | 'shop' | 'local';
 
@@ -126,4 +142,7 @@ export interface UbuntuSettings {
   pinnedDockApps?: AppId[];
   dndEnabled?: boolean;
   floatingWindowMode?: boolean;
+  nightLight?: boolean;
+  activeProfile?: 'normal' | 'focus' | 'night' | 'eco' | 'work';
+  enabledWidgets?: DashboardWidgetId[];
 }

@@ -39,7 +39,7 @@ interface AudioGraph {
 }
 
 export function MediaPlayerApp({ initialPath }: { initialPath?: string }) {
-  const { vfs, setVfs } = useUbuntu();
+  const { vfs, setVfs, setLiveActivity } = useUbuntu();
   const [selectedPath, setSelectedPath] = useState<string | null>(initialPath || null);
   const [notice, setNotice] = useState<string | null>(null);
   const [shuffle, setShuffle] = useState(false);
@@ -299,8 +299,14 @@ export function MediaPlayerApp({ initialPath }: { initialPath?: string }) {
               src={activeTrack.src}
               controls
               playsInline
-              onPlay={() => setIsPlaying(true)}
-              onPause={() => setIsPlaying(false)}
+              onPlay={() => {
+                setIsPlaying(true);
+                setLiveActivity({ kind: 'music', label: `▶ ${activeTrack.name}`, appId: 'media' });
+              }}
+              onPause={() => {
+                setIsPlaying(false);
+                setLiveActivity(null);
+              }}
               onEnded={handleTrackEnded}
               style={{ width: '100%', maxHeight: 220, borderRadius: 8, background: '#000' }}
             />
@@ -312,8 +318,12 @@ export function MediaPlayerApp({ initialPath }: { initialPath?: string }) {
               onPlay={() => {
                 setIsPlaying(true);
                 ensureAudioGraph(audioRef.current);
+                setLiveActivity({ kind: 'music', label: `🎵 ${activeTrack.name}`, appId: 'media' });
               }}
-              onPause={() => setIsPlaying(false)}
+              onPause={() => {
+                setIsPlaying(false);
+                setLiveActivity(null);
+              }}
               onEnded={handleTrackEnded}
               style={{ width: '100%' }}
             />

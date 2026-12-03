@@ -7,11 +7,15 @@ import { colorizeTerminalLine } from '../ansiRender';
 import { decodeEncryptedBackup, encodeEncryptedBackup } from '../cloudSync';
 import { executeCodeUniversal, runCodeSource, runJavaScript, runPython, runSqlLocal } from '../codeRunner';
 import { runDockerCommand } from '../dockerEngine';
+import { computeLineDiff, jsonToCsv, jsonToYaml, yamlToJson } from '../devHelpers';
 import { BACKUP_STORAGE_KEYS, exportFullSystemBackup, restoreFullSystemBackup } from '../fullBackup';
 import { authenticateBiometric, getDeviceStatus, scheduleNativeNotification } from '../nativeSystem';
+import { parseQuickCommand } from '../quickCommands';
 import { computeAdaptiveStreamProfile } from '../remoteAdaptive';
+import { parseRssXml } from '../rssParser';
 import { loadTasks } from '../tasksStorage';
 import { decryptVault, encryptVault, generateStrongPassword } from '../vaultCrypto';
+import { exportVCard, parseVCard } from '../vcardEngine';
 import { bundleLocalHtml } from '../webBundler';
 import { findLanguageByPath, LANGUAGE_CATALOG } from '../remoteCompiler';
 import { executeShellLine, getAutocompleteSuggestions } from '../shellEngine';
@@ -894,5 +898,103 @@ describe('AI Agent parser, Remote PC 4.0 adaptive profile & Native System fallba
     const cipher = await encodeEncryptedBackup(vfs, 'senha-secreta-123');
     const restored = await decodeEncryptedBackup(cipher, 'senha-secreta-123');
     expect(readFile(restored.vfs, '/home/ubuntu/cloud_check.txt')).toBe('ubuntu-gist-sync-ok');
+  });
+
+  it('parses Spotlight > quick commands and ignores regular search queries', () => {
+    expect(parseQuickCommand('ubuntu terminal')).toBeNull();
+    expect(parseQuickCommand('>')).toBeNull();
+    expect(parseQuickCommand('> foco')).toEqual({
+      type: 'setProfile',
+      profile: 'focus',
+      label: 'Ativar Perfil Foco (DND)',
+    });
+    expect(parseQuickCommand('> lanterna')).toEqual({
+      type: 'toggleTorch',
+      label: 'Alternar Lanterna do dispositivo',
+    });
+    expect(parseQuickCommand('> print')).toEqual({
+      type: 'screenshot',
+      label: 'Tirar Screenshot e salvar na Galeria',
+    });
+    expect(parseQuickCommand('> terminal')).toEqual({
+      type: 'openApp',
+      appId: 'terminal',
+      label: 'Abrir terminal',
+    });
+    expect(parseQuickCommand('> timer 15')).toEqual({
+      type: 'startTimer',
+      minutes: 15,
+      label: 'Iniciar Timer de 15 min',
+    });
+  });
+
+  it('computes line diffs and converts between JSON, YAML, and CSV', () => {
+    const diff = computeLineDiff('a\nb\nc', 'a\nx\nc\nd');
+    expect(diff.some((d) => d.type === 'remove' && d.text === 'b')).toBe(true);
+    expect(diff.some((d) => d.type === 'add' && d.text === 'x')).toBe(true);
+    expect(diff.some((d) => d.type === 'add' && d.text === 'd')).toBe(true);
+
+    const yaml = jsonToYaml({ distro: 'Ubuntu', version: 26, tags: ['linux', 'ios'] });
+    expect(yaml).toContain('distro: Ubuntu');
+    expect(yaml).toContain('- linux');
+    const back = yamlToJson(yaml) as { distro: string; version: number; tags: string[] };
+    expect(back.distro).toBe('Ubuntu');
+    expect(back.version).toBe(26);
+    expect(back.tags).toEqual(['linux', 'ios']);
+
+    const csv = jsonToCsv([
+      { nome: 'Ana', val: 10 },
+      { nome: 'Bia, Jr', val: 20 },
+    ]);
+    expect(csv).toContain('nome,val');
+    expect(csv).toContain('"Bia, Jr",20');
+  });
+
+  it('roundtrips vCard 3.0 contacts via exportVCard and parseVCard', () => {
+    const exported = exportVCard([
+      {
+        id: '1',
+        name: 'Teylon Dev',
+        phone: '+55 11 98888-7777',
+        email: 'dev@ubuntu.local',
+        org: 'Ubuntu Mobile',
+        notes: 'Linha 1\nLinha 2',
+      },
+    ]);
+    expect(exported).toContain('BEGIN:VCARD');
+    const parsed = parseVCard(exported);
+    expect(parsed).toHaveLength(1);
+    expect(parsed[0]?.name).toBe('Teylon Dev');
+    expect(parsed[0]?.phone).toBe('+55 11 98888-7777');
+    expect(parsed[0]?.email).toBe('dev@ubuntu.local');
+    expect(parsed[0]?.org).toBe('Ubuntu Mobile');
+    expect(parsed[0]?.notes).toBe('Linha 1\nLinha 2');
+  });
+
+  it('parses RSS 2.0 and Atom feeds cleanly without DOMParser and includes all 7 new backup keys', () => {
+    const rssXml = `<rss version="2.0"><channel><item><title><![CDATA[Ubuntu 26.04 Mobile]]></title><link>https://ubuntu.com/mobile</link><pubDate>2026-12-01</pubDate><description><![CDATA[<p>Novidades do &amp; terminal.</p>]]></description></item></channel></rss>`;
+    const rssItems = parseRssXml(rssXml);
+    expect(rssItems).toHaveLength(1);
+    expect(rssItems[0]?.title).toBe('Ubuntu 26.04 Mobile');
+    expect(rssItems[0]?.link).toBe('https://ubuntu.com/mobile');
+    expect(rssItems[0]?.summary).toBe('Novidades do & terminal.');
+
+    const atomXml = `<feed xmlns="http://www.w3.org/2005/Atom"><entry><title>Atom News</title><link rel="alternate" href="https://example.org/post"/><updated>2026-12-02</updated><summary>Resumo Atom</summary></entry></feed>`;
+    const atomItems = parseRssXml(atomXml);
+    expect(atomItems).toHaveLength(1);
+    expect(atomItems[0]?.title).toBe('Atom News');
+    expect(atomItems[0]?.link).toBe('https://example.org/post');
+
+    for (const key of [
+      'ubuntu_automations_v1',
+      'ubuntu_wallet_v1',
+      'ubuntu_habits_v1',
+      'ubuntu_contacts_v1',
+      'ubuntu_rss_v1',
+      'ubuntu_games_highscores_v1',
+      'ubuntu_secret_files_cipher_v1',
+    ]) {
+      expect(BACKUP_STORAGE_KEYS).toContain(key);
+    }
   });
 });

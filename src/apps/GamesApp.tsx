@@ -1,7 +1,25 @@
-import { Bomb, Flag, Gamepad2, Grid3X3, RotateCcw } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { Bomb, Flag, Gamepad2, Grid3X3, RotateCcw, Trophy } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { useUbuntu } from '../os/useUbuntuStore';
 
-type GameTab = '2048' | 'snake' | 'mines' | 'ttt';
+type GameTab = '2048' | 'snake' | 'tetris' | 'memory' | 'mines' | 'ttt';
+
+const HIGHSCORE_KEY = 'ubuntu_games_highscores_v1';
+
+interface HighScores {
+  s2048: number;
+  snake: number;
+  tetris: number;
+  memoryMoves: number;
+}
+
+function loadHighScores(): HighScores {
+  try {
+    const raw = localStorage.getItem(HIGHSCORE_KEY);
+    if (raw) return { s2048: 0, snake: 0, tetris: 0, memoryMoves: 0, ...JSON.parse(raw) };
+  } catch {}
+  return { s2048: 0, snake: 0, tetris: 0, memoryMoves: 0 };
+}
 
 function spawnTile(grid: number[][]): number[][] {
   const empty: [number, number][] = [];
@@ -73,8 +91,72 @@ function createMinesBoard(): MineCell[][] {
   return b;
 }
 
+// Tetris
+const TETRIS_W = 10;
+const TETRIS_H = 16;
+const TETROMINOES = [
+  { shape: [[1, 1, 1, 1]], color: '#06B6D4' },
+  { shape: [[1, 1], [1, 1]], color: '#FACC15' },
+  { shape: [[0, 1, 0], [1, 1, 1]], color: '#A855F7' },
+  { shape: [[1, 0, 0], [1, 1, 1]], color: '#3B82F6' },
+  { shape: [[0, 0, 1], [1, 1, 1]], color: '#E95420' },
+  { shape: [[0, 1, 1], [1, 1, 0]], color: '#22C55E' },
+  { shape: [[1, 1, 0], [0, 1, 1]], color: '#EF4444' },
+];
+
+function emptyTetrisBoard(): (string | null)[][] {
+  return Array.from({ length: TETRIS_H }, () => Array(TETRIS_W).fill(null));
+}
+
+function randomPiece() {
+  const p = TETROMINOES[Math.floor(Math.random() * TETROMINOES.length)];
+  return { shape: p.shape.map((r) => [...r]), color: p.color, r: 0, c: 3 };
+}
+
+function rotateMatrix(mat: number[][]): number[][] {
+  const rows = mat.length;
+  const cols = mat[0].length;
+  const out = Array.from({ length: cols }, () => Array(rows).fill(0));
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) out[c][rows - 1 - r] = mat[r][c];
+  }
+  return out;
+}
+
+function fitsPiece(board: (string | null)[][], shape: number[][], r0: number, c0: number): boolean {
+  for (let r = 0; r < shape.length; r++) {
+    for (let c = 0; c < shape[r].length; c++) {
+      if (!shape[r][c]) continue;
+      const nr = r0 + r;
+      const nc = c0 + c;
+      if (nr < 0 || nr >= TETRIS_H || nc < 0 || nc >= TETRIS_W) return false;
+      if (board[nr][nc]) return false;
+    }
+  }
+  return true;
+}
+
+// Memory
+const MEM_EMOJIS = ['🐧', '🦊', '🚀', '💻', '🔥', '⚡', '🐳', '🔒'];
+function createMemoryDeck() {
+  const deck = [...MEM_EMOJIS, ...MEM_EMOJIS]
+    .map((emoji, idx) => ({ id: idx, emoji, flipped: false, matched: false, sort: Math.random() }))
+    .sort((a, b) => a.sort - b.sort)
+    .map(({ sort: _s, ...rest }) => rest);
+  return deck;
+}
+
 export function GamesApp() {
+  const { triggerHaptic } = useUbuntu();
   const [tab, setTab] = useState<GameTab>('2048');
+  const [scores, setScores] = useState<HighScores>(loadHighScores);
+  const swipeRef = useRef<{ x: number; y: number } | null>(null);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(HIGHSCORE_KEY, JSON.stringify(scores));
+    } catch {}
+  }, [scores]);
 
   // 2048
   const [board2048, setBoard2048] = useState<number[][]>(init2048);
@@ -86,6 +168,17 @@ export function GamesApp() {
   const [food, setFood] = useState<[number, number]>([2, 8]);
   const [snakeAlive, setSnakeAlive] = useState(false);
   const [snakeScore, setSnakeScore] = useState(0);
+
+  // Tetris
+  const [tBoard, setTBoard] = useState<(string | null)[][]>(emptyTetrisBoard);
+  const [tPiece, setTPiece] = useState(randomPiece);
+  const [tRunning, setTRunning] = useState(false);
+  const [tScore, setTScore] = useState(0);
+
+  // Memory
+  const [memDeck, setMemDeck] = useState(createMemoryDeck);
+  const [memOpen, setMemOpen] = useState<number[]>([]);
+  const [memMoves, setMemMoves] = useState(0);
 
   // Minesweeper
   const [mines, setMines] = useState<MineCell[][]>(createMinesBoard);
@@ -124,8 +217,13 @@ export function GamesApp() {
     }
 
     if (moved) {
+      triggerHaptic('light');
       setBoard2048(spawnTile(g));
-      setScore2048((s) => s + gain);
+      setScore2048((s) => {
+        const next = s + gain;
+        setScores((hs) => (next > hs.s2048 ? { ...hs, s2048: next } : hs));
+        return next;
+      });
     }
   };
 
@@ -136,19 +234,102 @@ export function GamesApp() {
         const head: [number, number] = [prev[0][0] + dir[0], prev[0][1] + dir[1]];
         if (head[0] < 0 || head[0] >= 12 || head[1] < 0 || head[1] >= 12 || prev.some(([r, c]) => r === head[0] && c === head[1])) {
           setSnakeAlive(false);
+          triggerHaptic('error');
           return prev;
         }
         const ate = head[0] === food[0] && head[1] === food[1];
         const next = ate ? [head, ...prev] : [head, ...prev.slice(0, -1)];
         if (ate) {
-          setSnakeScore((s) => s + 10);
+          triggerHaptic('light');
+          setSnakeScore((s) => {
+            const ns = s + 10;
+            setScores((hs) => (ns > hs.snake ? { ...hs, snake: ns } : hs));
+            return ns;
+          });
           setFood([Math.floor(Math.random() * 12), Math.floor(Math.random() * 12)]);
         }
         return next;
       });
-    }, 190);
+    }, 185);
     return () => window.clearInterval(id);
-  }, [snakeAlive, dir, food, tab]);
+  }, [snakeAlive, dir, food, tab, triggerHaptic]);
+
+  // Tetris tick
+  const lockAndSpawnTetris = (board: (string | null)[][], piece: typeof tPiece) => {
+    const merged = board.map((r) => [...r]);
+    for (let r = 0; r < piece.shape.length; r++) {
+      for (let c = 0; c < piece.shape[r].length; c++) {
+        if (piece.shape[r][c] && piece.r + r >= 0 && piece.r + r < TETRIS_H) {
+          merged[piece.r + r][piece.c + c] = piece.color;
+        }
+      }
+    }
+    const kept = merged.filter((row) => row.some((cell) => cell === null));
+    const cleared = TETRIS_H - kept.length;
+    while (kept.length < TETRIS_H) kept.unshift(Array(TETRIS_W).fill(null));
+    if (cleared > 0) {
+      triggerHaptic('success');
+      const gain = cleared * cleared * 100;
+      setTScore((s) => {
+        const ns = s + gain;
+        setScores((hs) => (ns > hs.tetris ? { ...hs, tetris: ns } : hs));
+        return ns;
+      });
+    }
+    const nextP = randomPiece();
+    setTBoard(kept);
+    if (!fitsPiece(kept, nextP.shape, nextP.r, nextP.c)) {
+      setTRunning(false);
+    } else {
+      setTPiece(nextP);
+    }
+  };
+
+  useEffect(() => {
+    if (!tRunning || tab !== 'tetris') return;
+    const id = window.setInterval(() => {
+      if (fitsPiece(tBoard, tPiece.shape, tPiece.r + 1, tPiece.c)) {
+        setTPiece((p) => ({ ...p, r: p.r + 1 }));
+      } else {
+        lockAndSpawnTetris(tBoard, tPiece);
+      }
+    }, 450);
+    return () => window.clearInterval(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tRunning, tab, tBoard, tPiece]);
+
+  const flipMemCard = (idx: number) => {
+    if (memOpen.length >= 2 || memDeck[idx].flipped || memDeck[idx].matched) return;
+    const nextDeck = memDeck.map((c, i) => (i === idx ? { ...c, flipped: true } : c));
+    const nextOpen = [...memOpen, idx];
+    setMemDeck(nextDeck);
+    setMemOpen(nextOpen);
+    if (nextOpen.length === 2) {
+      const nextMoves = memMoves + 1;
+      setMemMoves(nextMoves);
+      const [a, b] = nextOpen;
+      if (nextDeck[a].emoji === nextDeck[b].emoji) {
+        triggerHaptic('success');
+        window.setTimeout(() => {
+          setMemDeck((cur) => {
+            const updated = cur.map((c, i) => (i === a || i === b ? { ...c, matched: true } : c));
+            if (updated.every((c) => c.matched)) {
+              setScores((hs) =>
+                hs.memoryMoves === 0 || nextMoves < hs.memoryMoves ? { ...hs, memoryMoves: nextMoves } : hs,
+              );
+            }
+            return updated;
+          });
+          setMemOpen([]);
+        }, 300);
+      } else {
+        window.setTimeout(() => {
+          setMemDeck((cur) => cur.map((c, i) => (i === a || i === b ? { ...c, flipped: false } : c)));
+          setMemOpen([]);
+        }, 650);
+      }
+    }
+  };
 
   const clickMineCell = (r: number, c: number) => {
     if (mineStatus !== 'play') return;
@@ -203,17 +384,35 @@ export function GamesApp() {
     setTtt(next);
   };
 
+  const handleTouchDir = (onDir: (d: 'left' | 'right' | 'up' | 'down') => void) => ({
+    onTouchStart: (e: React.TouchEvent) => {
+      swipeRef.current = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+    },
+    onTouchEnd: (e: React.TouchEvent) => {
+      const st = swipeRef.current;
+      swipeRef.current = null;
+      if (!st) return;
+      const dx = e.changedTouches[0].clientX - st.x;
+      const dy = e.changedTouches[0].clientY - st.y;
+      if (Math.max(Math.abs(dx), Math.abs(dy)) < 24) return;
+      if (Math.abs(dx) > Math.abs(dy)) onDir(dx > 0 ? 'right' : 'left');
+      else onDir(dy > 0 ? 'down' : 'up');
+    },
+  });
+
   return (
     <div style={{ flex: 1, display: 'flex', flexDirection: 'column', minHeight: 0, padding: 10, gap: 10 }}>
-      <div style={{ display: 'flex', gap: 6, overflowX: 'auto', flexShrink: 0 }}>
+      <div style={{ display: 'flex', gap: 5, overflowX: 'auto', flexShrink: 0 }}>
         {[
           { id: '2048' as const, label: '2048' },
           { id: 'snake' as const, label: 'Snake' },
+          { id: 'tetris' as const, label: 'Tetris' },
+          { id: 'memory' as const, label: 'Memória' },
           { id: 'mines' as const, label: 'Campo Minado' },
-          { id: 'ttt' as const, label: 'Jogo da Velha' },
+          { id: 'ttt' as const, label: 'Velha' },
         ].map((g) => (
-          <button key={g.id} type="button" className={`yaru-btn ${tab === g.id ? 'primary' : ''}`} style={{ padding: '6px 10px', fontSize: 12, flexShrink: 0 }} onClick={() => setTab(g.id)}>
-            <Gamepad2 size={13} /> {g.label}
+          <button key={g.id} type="button" className={`yaru-btn ${tab === g.id ? 'primary' : ''}`} style={{ padding: '5px 9px', fontSize: 11.5, flexShrink: 0 }} onClick={() => setTab(g.id)}>
+            <Gamepad2 size={12} /> {g.label}
           </button>
         ))}
       </div>
@@ -222,33 +421,33 @@ export function GamesApp() {
         {tab === '2048' && (
           <div className="yaru-card" style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 10 }}>
             <div style={{ width: '100%', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <strong className="mono">Pontos: {score2048}</strong>
+              <span className="mono" style={{ fontSize: 12.5 }}>
+                <strong>{score2048}</strong> pts • <Trophy size={12} color="#FBBF24" /> {scores.s2048}
+              </span>
               <button type="button" className="yaru-btn" onClick={() => { setBoard2048(init2048()); setScore2048(0); }}>
                 <RotateCcw size={13} /> Reiniciar
               </button>
             </div>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 6, width: '100%', maxWidth: 280, background: '#18181B', padding: 8, borderRadius: 12 }}>
+            <div
+              {...handleTouchDir(move2048)}
+              style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 6, width: '100%', maxWidth: 280, background: '#18181B', padding: 8, borderRadius: 12, touchAction: 'none' }}
+            >
               {board2048.flat().map((v, idx) => (
                 <div key={idx} className="mono" style={{ height: 58, borderRadius: 8, display: 'grid', placeItems: 'center', fontWeight: 800, fontSize: v >= 100 ? 18 : 22, background: v ? '#E95420' : '#27272A', color: '#fff', opacity: v ? Math.min(1, 0.45 + Math.log2(v) * 0.08) : 1 }}>
                   {v || ''}
                 </div>
               ))}
             </div>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 56px)', gap: 6 }}>
-              <div />
-              <button type="button" className="yaru-btn primary" onClick={() => move2048('up')}>↑</button>
-              <div />
-              <button type="button" className="yaru-btn primary" onClick={() => move2048('left')}>←</button>
-              <button type="button" className="yaru-btn primary" onClick={() => move2048('down')}>↓</button>
-              <button type="button" className="yaru-btn primary" onClick={() => move2048('right')}>→</button>
-            </div>
+            <span style={{ fontSize: 11, color: 'var(--yaru-text-dim)' }}>Arraste no tabuleiro para mover</span>
           </div>
         )}
 
         {tab === 'snake' && (
           <div className="yaru-card" style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 10 }}>
             <div style={{ width: '100%', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <strong className="mono">Pontos: {snakeScore}</strong>
+              <span className="mono" style={{ fontSize: 12.5 }}>
+                <strong>{snakeScore}</strong> pts • <Trophy size={12} color="#FBBF24" /> {scores.snake}
+              </span>
               <button
                 type="button"
                 className="yaru-btn primary"
@@ -262,7 +461,15 @@ export function GamesApp() {
                 {snakeAlive ? 'Reiniciar' : 'Jogar'}
               </button>
             </div>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(12, 1fr)', gap: 2, width: '100%', maxWidth: 264, aspectRatio: '1/1', background: '#09090B', padding: 6, borderRadius: 10 }}>
+            <div
+              {...handleTouchDir((d) => {
+                if (d === 'up' && dir[0] !== 1) setDir([-1, 0]);
+                if (d === 'down' && dir[0] !== -1) setDir([1, 0]);
+                if (d === 'left' && dir[1] !== 1) setDir([0, -1]);
+                if (d === 'right' && dir[1] !== -1) setDir([0, 1]);
+              })}
+              style={{ display: 'grid', gridTemplateColumns: 'repeat(12, 1fr)', gap: 2, width: '100%', maxWidth: 264, aspectRatio: '1/1', background: '#09090B', padding: 6, borderRadius: 10, touchAction: 'none' }}
+            >
               {Array.from({ length: 144 }, (_, i) => {
                 const r = Math.floor(i / 12);
                 const c = i % 12;
@@ -271,13 +478,93 @@ export function GamesApp() {
                 return <div key={i} style={{ borderRadius: 3, background: isSnake ? '#22C55E' : isFood ? '#EF4444' : '#18181B' }} />;
               })}
             </div>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 56px)', gap: 6 }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 52px)', gap: 5 }}>
               <div />
-              <button type="button" className="yaru-btn primary" onClick={() => setDir([-1, 0])}>↑</button>
+              <button type="button" className="yaru-btn primary" onClick={() => dir[0] !== 1 && setDir([-1, 0])}>↑</button>
               <div />
-              <button type="button" className="yaru-btn primary" onClick={() => setDir([0, -1])}>←</button>
-              <button type="button" className="yaru-btn primary" onClick={() => setDir([1, 0])}>↓</button>
-              <button type="button" className="yaru-btn primary" onClick={() => setDir([0, 1])}>→</button>
+              <button type="button" className="yaru-btn primary" onClick={() => dir[1] !== 1 && setDir([0, -1])}>←</button>
+              <button type="button" className="yaru-btn primary" onClick={() => dir[0] !== -1 && setDir([1, 0])}>↓</button>
+              <button type="button" className="yaru-btn primary" onClick={() => dir[1] !== -1 && setDir([0, 1])}>→</button>
+            </div>
+          </div>
+        )}
+
+        {tab === 'tetris' && (
+          <div className="yaru-card" style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8 }}>
+            <div style={{ width: '100%', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <span className="mono" style={{ fontSize: 12.5 }}>
+                <strong>{tScore}</strong> pts • <Trophy size={12} color="#FBBF24" /> {scores.tetris}
+              </span>
+              <button
+                type="button"
+                className="yaru-btn primary"
+                onClick={() => {
+                  setTBoard(emptyTetrisBoard());
+                  setTPiece(randomPiece());
+                  setTScore(0);
+                  setTRunning(true);
+                }}
+              >
+                {tRunning ? 'Reiniciar' : 'Iniciar'}
+              </button>
+            </div>
+            <div style={{ display: 'grid', gridTemplateColumns: `repeat(${TETRIS_W}, 1fr)`, gap: 2, width: '100%', maxWidth: 230, background: '#09090B', padding: 6, borderRadius: 10 }}>
+              {Array.from({ length: TETRIS_H }, (_, r) =>
+                Array.from({ length: TETRIS_W }, (_, c) => {
+                  const pr = r - tPiece.r;
+                  const pc = c - tPiece.c;
+                  const inPiece =
+                    pr >= 0 && pr < tPiece.shape.length && pc >= 0 && pc < tPiece.shape[0].length && tPiece.shape[pr][pc] === 1;
+                  const color = inPiece ? tPiece.color : tBoard[r][c] || '#18181B';
+                  return <div key={`${r}_${c}`} style={{ aspectRatio: '1/1', borderRadius: 2, background: color }} />;
+                }),
+              )}
+            </div>
+            <div style={{ display: 'flex', gap: 6 }}>
+              <button type="button" className="yaru-btn primary" onClick={() => fitsPiece(tBoard, tPiece.shape, tPiece.r, tPiece.c - 1) && setTPiece((p) => ({ ...p, c: p.c - 1 }))}>←</button>
+              <button type="button" className="yaru-btn primary" onClick={() => {
+                const rot = rotateMatrix(tPiece.shape);
+                if (fitsPiece(tBoard, rot, tPiece.r, tPiece.c)) setTPiece((p) => ({ ...p, shape: rot }));
+              }}>↻</button>
+              <button type="button" className="yaru-btn primary" onClick={() => {
+                let nr = tPiece.r;
+                while (fitsPiece(tBoard, tPiece.shape, nr + 1, tPiece.c)) nr++;
+                lockAndSpawnTetris(tBoard, { ...tPiece, r: nr });
+              }}>⤓</button>
+              <button type="button" className="yaru-btn primary" onClick={() => fitsPiece(tBoard, tPiece.shape, tPiece.r, tPiece.c + 1) && setTPiece((p) => ({ ...p, c: p.c + 1 }))}>→</button>
+            </div>
+          </div>
+        )}
+
+        {tab === 'memory' && (
+          <div className="yaru-card" style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 10 }}>
+            <div style={{ width: '100%', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <span className="mono" style={{ fontSize: 12.5 }}>
+                Jogadas: <strong>{memMoves}</strong> {scores.memoryMoves > 0 ? `• Recorde: ${scores.memoryMoves}` : ''}
+              </span>
+              <button type="button" className="yaru-btn" onClick={() => { setMemDeck(createMemoryDeck()); setMemOpen([]); setMemMoves(0); }}>
+                <RotateCcw size={13} /> Novo
+              </button>
+            </div>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 8, width: '100%', maxWidth: 280 }}>
+              {memDeck.map((card, idx) => (
+                <button
+                  key={card.id}
+                  type="button"
+                  onClick={() => flipMemCard(idx)}
+                  style={{
+                    height: 60,
+                    borderRadius: 12,
+                    border: '1px solid var(--yaru-border)',
+                    background: card.matched ? 'rgba(34,197,94,0.22)' : card.flipped ? '#32323D' : 'linear-gradient(135deg, #E95420, #77216F)',
+                    fontSize: 26,
+                    display: 'grid',
+                    placeItems: 'center',
+                  }}
+                >
+                  {card.flipped || card.matched ? card.emoji : '?'}
+                </button>
+              ))}
             </div>
           </div>
         )}

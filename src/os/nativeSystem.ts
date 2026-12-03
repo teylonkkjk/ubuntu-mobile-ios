@@ -25,6 +25,16 @@ export interface NativeNotificationOptions {
   repeats?: boolean;
 }
 
+export interface HardwareTelemetry {
+  ramTotalGB: number;
+  processorCount: number;
+  thermalState: 'normal' | 'morno' | 'quente' | 'critico';
+  lowPowerMode: boolean;
+  systemUptimeSec: number;
+  freeStorageGB: number;
+  totalStorageGB: number;
+}
+
 interface UbuntuSystemPluginApi {
   getDeviceStatus(): Promise<{
     batteryLevel: number;
@@ -39,6 +49,10 @@ interface UbuntuSystemPluginApi {
   authenticateBiometric(): Promise<BiometricAuthResult>;
   scheduleNotification(options: NativeNotificationOptions): Promise<{ scheduled: boolean }>;
   cancelNotification(options: { id: string }): Promise<void>;
+  getHardwareTelemetry(): Promise<HardwareTelemetry>;
+  captureScreenshot(): Promise<{ base64: string; width: number; height: number }>;
+  speakText(options: { text: string; rate?: number }): Promise<void>;
+  stopSpeaking(): Promise<void>;
 }
 
 const UbuntuSystem = registerPlugin<UbuntuSystemPluginApi>('UbuntuSystem');
@@ -155,5 +169,69 @@ export async function cancelNativeNotification(id: string): Promise<void> {
   if (!Capacitor.isNativePlatform()) return;
   try {
     await UbuntuSystem.cancelNotification({ id });
+  } catch {}
+}
+
+export async function getHardwareTelemetry(): Promise<HardwareTelemetry> {
+  if (Capacitor.isNativePlatform()) {
+    try {
+      return await UbuntuSystem.getHardwareTelemetry();
+    } catch {}
+  }
+  const nav = (typeof navigator !== 'undefined' ? navigator : {}) as Navigator & {
+    deviceMemory?: number;
+  };
+  return {
+    ramTotalGB: typeof nav.deviceMemory === 'number' ? nav.deviceMemory : 8,
+    processorCount: typeof nav.hardwareConcurrency === 'number' ? nav.hardwareConcurrency : 6,
+    thermalState: 'normal',
+    lowPowerMode: false,
+    systemUptimeSec: typeof performance !== 'undefined' ? Math.round(performance.now() / 1000) : 120,
+    freeStorageGB: 42.5,
+    totalStorageGB: 128,
+  };
+}
+
+export async function captureNativeScreenshot(): Promise<string | null> {
+  if (Capacitor.isNativePlatform()) {
+    try {
+      const res = await UbuntuSystem.captureScreenshot();
+      if (res.base64) return `data:image/jpeg;base64,${res.base64}`;
+    } catch {}
+  }
+  return null;
+}
+
+export async function speakText(text: string, rate = 0.5): Promise<void> {
+  const clean = text.trim();
+  if (!clean) return;
+  if (Capacitor.isNativePlatform()) {
+    try {
+      await UbuntuSystem.speakText({ text: clean, rate });
+      return;
+    } catch {}
+  }
+  try {
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      window.speechSynthesis.cancel();
+      const utt = new SpeechSynthesisUtterance(clean);
+      utt.lang = 'pt-BR';
+      utt.rate = Math.max(0.6, Math.min(1.6, rate * 2));
+      window.speechSynthesis.speak(utt);
+    }
+  } catch {}
+}
+
+export async function stopSpeaking(): Promise<void> {
+  if (Capacitor.isNativePlatform()) {
+    try {
+      await UbuntuSystem.stopSpeaking();
+      return;
+    } catch {}
+  }
+  try {
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      window.speechSynthesis.cancel();
+    }
   } catch {}
 }

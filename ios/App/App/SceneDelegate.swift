@@ -13,6 +13,8 @@ final class BrowserTab {
     var urlString: String
     var desktopMode: Bool = false
     var darkMode: Bool = false
+    var readerMode: Bool = false
+    var zoomScale: Double = 1.0
 
     init(webView: WKWebView, isPrivate: Bool, initialURL: URL) {
         self.webView = webView
@@ -26,7 +28,9 @@ final class UbuntuWebBrowserViewController: UIViewController, WKNavigationDelega
     private let initialURL: URL
     var onFileDownloaded: ((String, String, String, Int) -> Void)?
     var onInstallWebApp: ((String, String) -> Void)?
+    var onBookmarkPage: ((String, String) -> Void)?
 
+    private let savedTabsKey = "ubuntu_browser_saved_tabs_v1"
     private var tabs: [BrowserTab] = []
     private var activeTabIndex: Int = 0
     private var adBlockEnabled: Bool = true
@@ -38,7 +42,7 @@ final class UbuntuWebBrowserViewController: UIViewController, WKNavigationDelega
     private let topBar = UIView()
     private let tabScroll = UIScrollView()
     private let tabStack = UIStackView()
-    private let toolsBar = UIView()
+    private let toolsBar = UIScrollView()
     private let toolsStack = UIStackView()
     private let webContainer = UIView()
     private let urlField = UITextField()
@@ -47,6 +51,28 @@ final class UbuntuWebBrowserViewController: UIViewController, WKNavigationDelega
     private var pcButton: UIButton!
     private var adButton: UIButton!
     private var darkButton: UIButton!
+    private var readerButton: UIButton!
+
+    private let readerModeScript = """
+    (function(){
+      var id='__ubuntu_reader_overlay';
+      var old=document.getElementById(id);
+      if(old){ old.remove(); return; }
+      var root=document.querySelector('article')||document.querySelector('main')||document.body;
+      var paras=Array.from(root.querySelectorAll('h1,h2,h3,p,li')).map(function(el){
+        var t=(el.innerText||'').trim();
+        if(!t||t.length<2)return '';
+        var tag=el.tagName.toLowerCase();
+        if(tag==='h1'||tag==='h2'||tag==='h3') return '<'+tag+' style="margin:14px 0 8px;color:#fff;">'+t.replace(/</g,'&lt;')+'</'+tag+'>';
+        return '<p style="margin:0 0 12px;">'+t.replace(/</g,'&lt;')+'</p>';
+      }).filter(Boolean).join('');
+      var div=document.createElement('div');
+      div.id=id;
+      div.style.cssText='position:fixed;inset:0;z-index:2147483647;background:#1a1816;color:#f2e9dc;overflow-y:auto;padding:24px 20px 60px;font-family:Georgia,serif;font-size:18px;line-height:1.65;';
+      div.innerHTML='<div style="max-width:680px;margin:0 auto;"><h1 style="font-size:24px;margin-bottom:16px;color:#fff;">'+(document.title||'Modo Leitura')+'</h1>'+(paras||'<p>Texto principal não encontrado nesta página.</p>')+'</div>';
+      document.body.appendChild(div);
+    })();
+    """
 
     private let desktopUserAgent =
         "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
@@ -172,22 +198,27 @@ final class UbuntuWebBrowserViewController: UIViewController, WKNavigationDelega
         // Barra de ferramentas Pro
         toolsBar.translatesAutoresizingMaskIntoConstraints = false
         toolsBar.backgroundColor = UIColor(red: 0.11, green: 0.11, blue: 0.15, alpha: 1.0)
+        toolsBar.showsHorizontalScrollIndicator = false
         view.addSubview(toolsBar)
 
         toolsStack.translatesAutoresizingMaskIntoConstraints = false
         toolsStack.axis = .horizontal
         toolsStack.spacing = 6
         toolsStack.alignment = .center
-        toolsStack.distribution = .fillEqually
         toolsBar.addSubview(toolsStack)
 
         pcButton = makeToolButton(title: "🖥 PC", action: #selector(toggleDesktopTapped))
         adButton = makeToolButton(title: "🛡 AdBlock", action: #selector(toggleAdBlockTapped))
         darkButton = makeToolButton(title: "🌙 Dark", action: #selector(toggleDarkTapped))
+        readerButton = makeToolButton(title: "📖 Ler", action: #selector(toggleReaderTapped))
+        let favButton = makeToolButton(title: "★ Fav", action: #selector(bookmarkTapped))
+        let zoomOutButton = makeToolButton(title: "A-", action: #selector(zoomOutTapped))
+        let zoomInButton = makeToolButton(title: "A+", action: #selector(zoomInTapped))
         let findButton = makeToolButton(title: "🔍 Buscar", action: #selector(findInPageTapped))
         let installButton = makeToolButton(title: "⬇ App", action: #selector(installAsAppTapped))
+        let shareButton = makeToolButton(title: "⤴", action: #selector(shareTapped))
 
-        [pcButton!, adButton!, darkButton!, findButton, installButton].forEach {
+        [pcButton!, adButton!, darkButton!, readerButton!, favButton, zoomOutButton, zoomInButton, findButton, installButton, shareButton].forEach {
             toolsStack.addArrangedSubview($0)
         }
 
@@ -238,10 +269,11 @@ final class UbuntuWebBrowserViewController: UIViewController, WKNavigationDelega
             toolsBar.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             toolsBar.heightAnchor.constraint(equalToConstant: 32),
 
-            toolsStack.leadingAnchor.constraint(equalTo: toolsBar.leadingAnchor, constant: 8),
-            toolsStack.trailingAnchor.constraint(equalTo: toolsBar.trailingAnchor, constant: -8),
-            toolsStack.topAnchor.constraint(equalTo: toolsBar.topAnchor, constant: 3),
-            toolsStack.bottomAnchor.constraint(equalTo: toolsBar.bottomAnchor, constant: -3),
+            toolsStack.leadingAnchor.constraint(equalTo: toolsBar.contentLayoutGuide.leadingAnchor, constant: 8),
+            toolsStack.trailingAnchor.constraint(equalTo: toolsBar.contentLayoutGuide.trailingAnchor, constant: -8),
+            toolsStack.topAnchor.constraint(equalTo: toolsBar.contentLayoutGuide.topAnchor, constant: 3),
+            toolsStack.bottomAnchor.constraint(equalTo: toolsBar.contentLayoutGuide.bottomAnchor, constant: -3),
+            toolsStack.heightAnchor.constraint(equalToConstant: 26),
 
             progressBar.topAnchor.constraint(equalTo: toolsBar.bottomAnchor),
             progressBar.leadingAnchor.constraint(equalTo: view.leadingAnchor),
@@ -255,8 +287,28 @@ final class UbuntuWebBrowserViewController: UIViewController, WKNavigationDelega
         ])
 
         compileAdBlockRules { [weak self] in
-            self?.openNewTab(url: self?.initialURL ?? URL(string: "https://www.google.com")!, isPrivate: false)
+            guard let self = self else { return }
+            let saved = UserDefaults.standard.stringArray(forKey: self.savedTabsKey) ?? []
+            for rawUrl in saved.prefix(3) {
+                if rawUrl != self.initialURL.absoluteString, let restoredUrl = URL(string: rawUrl) {
+                    self.openNewTab(url: restoredUrl, isPrivate: false)
+                }
+            }
+            self.openNewTab(url: self.initialURL, isPrivate: false)
         }
+    }
+
+    override func viewWillDisappear(_ animated: Bool) {
+        super.viewWillDisappear(animated)
+        persistOpenTabs()
+    }
+
+    private func persistOpenTabs() {
+        let urls = tabs
+            .filter { !$0.isPrivate }
+            .compactMap { $0.webView.url?.absoluteString ?? $0.urlString }
+            .filter { $0.hasPrefix("http") }
+        UserDefaults.standard.set(Array(urls.prefix(4)), forKey: savedTabsKey)
     }
 
     private func compileAdBlockRules(completion: @escaping () -> Void) {
@@ -442,6 +494,7 @@ final class UbuntuWebBrowserViewController: UIViewController, WKNavigationDelega
         pcButton.backgroundColor = (activeTab?.desktopMode == true) ? activeColor : normalColor
         adButton.backgroundColor = adBlockEnabled ? activeColor : normalColor
         darkButton.backgroundColor = (activeTab?.darkMode == true) ? activeColor : normalColor
+        readerButton.backgroundColor = (activeTab?.readerMode == true) ? activeColor : normalColor
     }
 
     private func makeActionChip(title: String, bg: UIColor, action: Selector) -> UIButton {
@@ -506,7 +559,53 @@ final class UbuntuWebBrowserViewController: UIViewController, WKNavigationDelega
     }
 
     @objc private func closeTapped() {
+        persistOpenTabs()
         dismiss(animated: true)
+    }
+
+    @objc private func toggleReaderTapped() {
+        guard let tab = activeTab else { return }
+        tab.readerMode.toggle()
+        refreshToolStates()
+        tab.webView.evaluateJavaScript(readerModeScript)
+    }
+
+    @objc private func bookmarkTapped() {
+        guard let tab = activeTab else { return }
+        let urlStr = tab.webView.url?.absoluteString ?? tab.urlString
+        let pageTitle = (tab.webView.title?.trimmingCharacters(in: .whitespacesAndNewlines)).flatMap {
+            $0.isEmpty ? nil : $0
+        } ?? tab.title
+        onBookmarkPage?(pageTitle, urlStr)
+        let alert = UIAlertController(
+            title: "Salvo nos Favoritos",
+            message: "\(pageTitle) foi salvo nos favoritos do Chromium Ubuntu.",
+            preferredStyle: .alert
+        )
+        alert.addAction(UIAlertAction(title: "OK", style: .default))
+        present(alert, animated: true)
+    }
+
+    @objc private func zoomOutTapped() {
+        guard let tab = activeTab else { return }
+        tab.zoomScale = max(0.75, tab.zoomScale - 0.15)
+        tab.webView.evaluateJavaScript("document.documentElement.style.zoom='\(tab.zoomScale)';")
+    }
+
+    @objc private func zoomInTapped() {
+        guard let tab = activeTab else { return }
+        tab.zoomScale = min(1.6, tab.zoomScale + 0.15)
+        tab.webView.evaluateJavaScript("document.documentElement.style.zoom='\(tab.zoomScale)';")
+    }
+
+    @objc private func shareTapped() {
+        guard let tab = activeTab else { return }
+        let urlStr = tab.webView.url?.absoluteString ?? tab.urlString
+        guard let url = URL(string: urlStr) else { return }
+        let activityVC = UIActivityViewController(activityItems: [url], applicationActivities: nil)
+        activityVC.popoverPresentationController?.sourceView = self.view
+        activityVC.popoverPresentationController?.sourceRect = CGRect(x: self.view.bounds.midX, y: 120, width: 1, height: 1)
+        present(activityVC, animated: true)
     }
 
     @objc private func toggleDesktopTapped() {
@@ -622,6 +721,9 @@ final class UbuntuWebBrowserViewController: UIViewController, WKNavigationDelega
         }
         if tab.darkMode {
             webView.evaluateJavaScript(darkCssScript)
+        }
+        if abs(tab.zoomScale - 1.0) > 0.01 {
+            webView.evaluateJavaScript("document.documentElement.style.zoom='\(tab.zoomScale)';")
         }
         refreshTabBar()
     }
@@ -777,6 +879,12 @@ public class UbuntuWebViewPlugin: CAPPlugin, CAPBridgedPlugin {
                     "url": url,
                 ])
             }
+            vc.onBookmarkPage = { [weak self] title, url in
+                self?.notifyListeners("bookmarkPage", data: [
+                    "title": title,
+                    "url": url,
+                ])
+            }
             self.bridge?.viewController?.present(vc, animated: true) {
                 call.resolve()
             }
@@ -796,7 +904,13 @@ public class UbuntuSystemPlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "authenticateBiometric", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "scheduleNotification", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "cancelNotification", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "getHardwareTelemetry", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "captureScreenshot", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "speakText", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "stopSpeaking", returnType: CAPPluginReturnPromise),
     ]
+
+    private let speechSynth = AVSpeechSynthesizer()
 
     @objc func getDeviceStatus(_ call: CAPPluginCall) {
         DispatchQueue.main.async {
@@ -969,6 +1083,97 @@ public class UbuntuSystemPlugin: CAPPlugin, CAPBridgedPlugin {
         }
         UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: [id])
         call.resolve()
+    }
+
+    @objc func getHardwareTelemetry(_ call: CAPPluginCall) {
+        let info = ProcessInfo.processInfo
+        let ramGB = Double(info.physicalMemory) / 1_073_741_824.0
+        let cores = info.processorCount
+        let uptimeSec = Int(info.systemUptime)
+        let lowPower = info.isLowPowerModeEnabled
+        let thermalStr: String
+        switch info.thermalState {
+        case .nominal: thermalStr = "normal"
+        case .fair: thermalStr = "morno"
+        case .serious: thermalStr = "quente"
+        case .critical: thermalStr = "critico"
+        @unknown default: thermalStr = "normal"
+        }
+
+        var freeGB = 0.0
+        var totalGB = 0.0
+        let homeURL = URL(fileURLWithPath: NSHomeDirectory())
+        if let vals = try? homeURL.resourceValues(forKeys: [
+            .volumeAvailableCapacityForImportantUsageKey,
+            .volumeTotalCapacityKey,
+        ]) {
+            if let free = vals.volumeAvailableCapacityForImportantUsage {
+                freeGB = Double(free) / 1_073_741_824.0
+            }
+            if let total = vals.volumeTotalCapacity {
+                totalGB = Double(total) / 1_073_741_824.0
+            }
+        }
+
+        call.resolve([
+            "ramTotalGB": (ramGB * 10).rounded() / 10,
+            "processorCount": cores,
+            "thermalState": thermalStr,
+            "lowPowerMode": lowPower,
+            "systemUptimeSec": uptimeSec,
+            "freeStorageGB": (freeGB * 10).rounded() / 10,
+            "totalStorageGB": (totalGB * 10).rounded() / 10,
+        ])
+    }
+
+    @objc func captureScreenshot(_ call: CAPPluginCall) {
+        DispatchQueue.main.async {
+            guard let win = self.bridge?.viewController?.view.window else {
+                call.reject("Janela indisponível")
+                return
+            }
+            let renderer = UIGraphicsImageRenderer(bounds: win.bounds)
+            let image = renderer.image { _ in
+                win.drawHierarchy(in: win.bounds, afterScreenUpdates: false)
+            }
+            guard let data = image.jpegData(compressionQuality: 0.85) else {
+                call.reject("Falha ao codificar captura")
+                return
+            }
+            call.resolve([
+                "base64": data.base64EncodedString(),
+                "width": Int(win.bounds.width),
+                "height": Int(win.bounds.height),
+            ])
+        }
+    }
+
+    @objc func speakText(_ call: CAPPluginCall) {
+        let text = (call.getString("text") ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else {
+            call.resolve()
+            return
+        }
+        let rate = Float(call.getDouble("rate") ?? 0.5)
+        DispatchQueue.main.async {
+            if self.speechSynth.isSpeaking {
+                self.speechSynth.stopSpeaking(at: .immediate)
+            }
+            let utterance = AVSpeechUtterance(string: text)
+            utterance.voice = AVSpeechSynthesisVoice(language: "pt-BR")
+            utterance.rate = max(0.3, min(0.65, rate))
+            self.speechSynth.speak(utterance)
+            call.resolve()
+        }
+    }
+
+    @objc func stopSpeaking(_ call: CAPPluginCall) {
+        DispatchQueue.main.async {
+            if self.speechSynth.isSpeaking {
+                self.speechSynth.stopSpeaking(at: .immediate)
+            }
+            call.resolve()
+        }
     }
 }
 

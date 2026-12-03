@@ -138,6 +138,32 @@ button {
   z-index: 200;
 }
 
+.night-light-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(255, 138, 36, 0.16);
+  pointer-events: none;
+  z-index: 205;
+  mix-blend-mode: multiply;
+}
+
+.live-pill {
+  background: rgba(233, 84, 32, 0.24);
+  border: 1px solid rgba(233, 84, 32, 0.72);
+  border-radius: 999px;
+  padding: 2px 9px;
+  font-size: 11px;
+  font-weight: 700;
+  color: #fff;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 145px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 /* GNOME Top Bar */
 .gnome-topbar {
   position: relative;

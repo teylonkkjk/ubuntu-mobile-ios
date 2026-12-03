@@ -11,9 +11,11 @@ import {
   Send,
   Settings,
   Trash2,
+  Volume2,
 } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { AI_SYSTEM_PROMPT, parseAiAgentActions } from '../os/aiAgentParser';
+import { speakText } from '../os/nativeSystem';
 import { executeShellLine } from '../os/shellEngine';
 import { useUbuntu } from '../os/useUbuntuStore';
 import { findNodes, mkdir, readFile, writeFile } from '../os/vfs';
@@ -505,6 +507,14 @@ export function AiCopilotApp({ initialPrompt }: { initialPrompt?: string }) {
                 <div style={{ display: 'flex', gap: 6, marginTop: 8, flexWrap: 'wrap' }}>
                   <button type="button" className="yaru-btn" style={{ padding: '3px 8px', fontSize: 11 }} onClick={() => copyToClipboard(m.text)}>
                     <Copy size={11} /> Copiar
+                  </button>
+                  <button
+                    type="button"
+                    className="yaru-btn"
+                    style={{ padding: '3px 8px', fontSize: 11 }}
+                    onClick={() => void speakText(m.text.replace(/```[\s\S]*?```/g, 'código'))}
+                  >
+                    <Volume2 size={11} /> Ouvir
                   </button>
 
                   {actions.map((act, idx) => {

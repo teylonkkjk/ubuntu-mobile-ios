@@ -13,6 +13,11 @@ export interface NativeBrowserInstallAppEvent {
   url: string;
 }
 
+export interface NativeBrowserBookmarkEvent {
+  title: string;
+  url: string;
+}
+
 interface UbuntuWebViewPluginApi {
   open(options: { url: string; title?: string }): Promise<void>;
   addListener(
@@ -22,6 +27,10 @@ interface UbuntuWebViewPluginApi {
   addListener(
     eventName: 'installWebApp',
     listenerFunc: (data: NativeBrowserInstallAppEvent) => void,
+  ): Promise<PluginListenerHandle>;
+  addListener(
+    eventName: 'bookmarkPage',
+    listenerFunc: (data: NativeBrowserBookmarkEvent) => void,
   ): Promise<PluginListenerHandle>;
 }
 
@@ -79,6 +88,25 @@ export function onNativeBrowserInstallApp(
   let handle: PluginListenerHandle | null = null;
   let cancelled = false;
   void UbuntuWebView.addListener('installWebApp', cb).then((h) => {
+    if (cancelled) {
+      void h.remove();
+    } else {
+      handle = h;
+    }
+  });
+  return () => {
+    cancelled = true;
+    if (handle) void handle.remove();
+  };
+}
+
+export function onNativeBrowserBookmark(
+  cb: (ev: NativeBrowserBookmarkEvent) => void,
+): () => void {
+  if (!Capacitor.isNativePlatform()) return () => {};
+  let handle: PluginListenerHandle | null = null;
+  let cancelled = false;
+  void UbuntuWebView.addListener('bookmarkPage', cb).then((h) => {
     if (cancelled) {
       void h.remove();
     } else {

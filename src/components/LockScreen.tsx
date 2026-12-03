@@ -1,4 +1,4 @@
-import { Fingerprint, Lock, Unlock } from 'lucide-react';
+import { Fingerprint, Lock, Unlock, UserCheck } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { authenticateBiometric } from '../os/nativeSystem';
 import { ISO_DATA, listDir } from '../os/vfs';
@@ -16,6 +16,7 @@ export function LockScreen() {
     openApp,
     triggerHaptic,
     showToast,
+    enterGuestMode,
   } = useUbuntu();
   const [pin, setPin] = useState('');
   const [error, setError] = useState(false);
@@ -225,6 +226,31 @@ export function LockScreen() {
         >
           <Fingerprint size={16} color="#4ADE80" />
           {bioChecking ? 'Verificando...' : 'Desbloquear com Biometria'}
+        </button>
+
+        <button
+          type="button"
+          onClick={() => {
+            void triggerHaptic('medium');
+            enterGuestMode();
+          }}
+          style={{
+            width: '100%',
+            padding: '8px 14px',
+            borderRadius: 12,
+            border: '1px solid rgba(255,255,255,0.18)',
+            background: 'rgba(255,255,255,0.08)',
+            color: '#E5E7EB',
+            fontWeight: 600,
+            fontSize: 12.5,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            gap: 7,
+          }}
+        >
+          <UserCheck size={15} color="#FBBF24" />
+          Modo Convidado Temporário
         </button>
       </form>
 

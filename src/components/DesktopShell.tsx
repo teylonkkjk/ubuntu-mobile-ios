@@ -16,10 +16,14 @@ import {
   Code2,
   Columns2,
   Compass,
+  Contact,
   Database,
   Download,
+  Eye,
   EyeOff,
+  FileCode,
   FileCode2,
+  Flame,
   Flashlight,
   Folder,
   FolderPlus,
@@ -43,6 +47,8 @@ import {
   Power,
   QrCode,
   RotateCcw,
+  Rss,
+  Scissors,
   Send,
   Server,
   Settings,
@@ -52,23 +58,29 @@ import {
   Sun,
   Terminal,
   Trash2,
+  UserX,
   Volume2,
+  Wallet,
   Wifi,
   Wrench,
   X,
+  Zap,
   type LucideProps,
 } from 'lucide-react';
 import { type FC, Fragment, lazy, Suspense, useEffect, useRef, useState } from 'react';
+import { parseQuickCommand } from '../os/quickCommands';
 import { loadTasks } from '../os/tasksStorage';
-import type { AppId, WorkspaceId } from '../os/types';
+import type { AppId, DashboardWidgetId, WorkspaceId } from '../os/types';
 import { useUbuntu, YARU_ACCENTS } from '../os/useUbuntuStore';
 import { findNodes, getVfsStats, ISO_DATA, mkdir, readFile, TRASH_FILES_DIR } from '../os/vfs';
 
 const AiCopilotApp = lazy(() => import('../apps/AiCopilotApp').then((m) => ({ default: m.AiCopilotApp })));
+const AutomationsApp = lazy(() => import('../apps/AutomationsApp').then((m) => ({ default: m.AutomationsApp })));
 const CalculatorApp = lazy(() => import('../apps/CalculatorApp').then((m) => ({ default: m.CalculatorApp })));
 const CameraApp = lazy(() => import('../apps/CameraApp').then((m) => ({ default: m.CameraApp })));
 const ChromiumApp = lazy(() => import('../apps/ChromiumApp').then((m) => ({ default: m.ChromiumApp })));
 const ClockApp = lazy(() => import('../apps/ClockApp').then((m) => ({ default: m.ClockApp })));
+const ContactsApp = lazy(() => import('../apps/ContactsApp').then((m) => ({ default: m.ContactsApp })));
 const DevToolsApp = lazy(() => import('../apps/DevToolsApp').then((m) => ({ default: m.DevToolsApp })));
 const DockerApp = lazy(() => import('../apps/DockerApp').then((m) => ({ default: m.DockerApp })));
 const DocsApp = lazy(() => import('../apps/DocsApp').then((m) => ({ default: m.DocsApp })));
@@ -76,6 +88,7 @@ const EditorApp = lazy(() => import('../apps/EditorApp').then((m) => ({ default:
 const FilesApp = lazy(() => import('../apps/FilesApp').then((m) => ({ default: m.FilesApp })));
 const GalleryApp = lazy(() => import('../apps/GalleryApp').then((m) => ({ default: m.GalleryApp })));
 const GamesApp = lazy(() => import('../apps/GamesApp').then((m) => ({ default: m.GamesApp })));
+const HabitsApp = lazy(() => import('../apps/HabitsApp').then((m) => ({ default: m.HabitsApp })));
 const InstallerApp = lazy(() => import('../apps/InstallerApp').then((m) => ({ default: m.InstallerApp })));
 const MediaPlayerApp = lazy(() => import('../apps/MediaPlayerApp').then((m) => ({ default: m.MediaPlayerApp })));
 const MonitorApp = lazy(() => import('../apps/MonitorApp').then((m) => ({ default: m.MonitorApp })));
@@ -83,8 +96,12 @@ const NetToolsApp = lazy(() => import('../apps/NetToolsApp').then((m) => ({ defa
 const NotesApp = lazy(() => import('../apps/NotesApp').then((m) => ({ default: m.NotesApp })));
 const PaintApp = lazy(() => import('../apps/PaintApp').then((m) => ({ default: m.PaintApp })));
 const QrConverterApp = lazy(() => import('../apps/QrConverterApp').then((m) => ({ default: m.QrConverterApp })));
+const ReaderApp = lazy(() => import('../apps/ReaderApp').then((m) => ({ default: m.ReaderApp })));
 const RemotePcApp = lazy(() => import('../apps/RemotePcApp').then((m) => ({ default: m.RemotePcApp })));
 const RestClientApp = lazy(() => import('../apps/RestClientApp').then((m) => ({ default: m.RestClientApp })));
+const RssApp = lazy(() => import('../apps/RssApp').then((m) => ({ default: m.RssApp })));
+const ScriptHubApp = lazy(() => import('../apps/ScriptHubApp').then((m) => ({ default: m.ScriptHubApp })));
+const SensorsApp = lazy(() => import('../apps/SensorsApp').then((m) => ({ default: m.SensorsApp })));
 const SettingsApp = lazy(() => import('../apps/SettingsApp').then((m) => ({ default: m.SettingsApp })));
 const SoftwareApp = lazy(() => import('../apps/SoftwareApp').then((m) => ({ default: m.SoftwareApp })));
 const SqlStudioApp = lazy(() => import('../apps/SqlStudioApp').then((m) => ({ default: m.SqlStudioApp })));
@@ -94,6 +111,7 @@ const TasksApp = lazy(() => import('../apps/TasksApp').then((m) => ({ default: m
 const TerminalApp = lazy(() => import('../apps/TerminalApp').then((m) => ({ default: m.TerminalApp })));
 const VaultApp = lazy(() => import('../apps/VaultApp').then((m) => ({ default: m.VaultApp })));
 const VSCodeApp = lazy(() => import('../apps/VSCodeApp').then((m) => ({ default: m.VSCodeApp })));
+const WalletApp = lazy(() => import('../apps/WalletApp').then((m) => ({ default: m.WalletApp })));
 const WeatherApp = lazy(() => import('../apps/WeatherApp').then((m) => ({ default: m.WeatherApp })));
 const WebAppRunner = lazy(() => import('../apps/WebAppRunner').then((m) => ({ default: m.WebAppRunner })));
 
@@ -134,6 +152,14 @@ const APP_CATALOG: {
   { id: 'ai', label: 'IA Ubuntu', bg: 'linear-gradient(135deg, #8B5CF6, #4C1D95)', icon: Bot },
   { id: 'nettools', label: 'NetTools', bg: 'linear-gradient(135deg, #059669, #064E3B)', icon: Network },
   { id: 'games', label: 'Jogos', bg: 'linear-gradient(135deg, #EA580C, #9A3412)', icon: Gamepad2 },
+  { id: 'automations', label: 'Automações', bg: 'linear-gradient(135deg, #F59E0B, #B45309)', icon: Zap },
+  { id: 'wallet', label: 'Wallet', bg: 'linear-gradient(135deg, #10B981, #047857)', icon: Wallet },
+  { id: 'habits', label: 'Hábitos', bg: 'linear-gradient(135deg, #EF4444, #991B1B)', icon: Flame },
+  { id: 'reader', label: 'Leitor', bg: 'linear-gradient(135deg, #D97706, #78350F)', icon: BookOpen },
+  { id: 'contacts', label: 'Contatos', bg: 'linear-gradient(135deg, #0284C7, #1E3A8A)', icon: Contact },
+  { id: 'sensors', label: 'Sensores', bg: 'linear-gradient(135deg, #14B8A6, #115E59)', icon: Compass },
+  { id: 'rss', label: 'Notícias RSS', bg: 'linear-gradient(135deg, #EA580C, #C2410C)', icon: Rss },
+  { id: 'scripthub', label: 'Script Hub', bg: 'linear-gradient(135deg, #6366F1, #312E81)', icon: FileCode },
 ];
 
 const DOCK_IDS: AppId[] = ['firefox', 'files', 'terminal', 'editor', 'software'];
@@ -182,6 +208,12 @@ export function DesktopShell() {
     deleteDesktopFolder,
     toggleAppInFolder,
     openInSplitView,
+    liveActivity,
+    guestMode,
+    enterGuestMode,
+    exitGuestMode,
+    applySystemProfile,
+    takeSystemScreenshot,
   } = useUbuntu();
 
   const [clock, setClock] = useState(() =>
@@ -386,10 +418,30 @@ export function DesktopShell() {
         return <NetToolsApp />;
       case 'games':
         return <GamesApp />;
+      case 'automations':
+        return <AutomationsApp />;
+      case 'wallet':
+        return <WalletApp />;
+      case 'habits':
+        return <HabitsApp />;
+      case 'reader':
+        return <ReaderApp />;
+      case 'contacts':
+        return <ContactsApp />;
+      case 'sensors':
+        return <SensorsApp />;
+      case 'rss':
+        return <RssApp />;
+      case 'scripthub':
+        return <ScriptHubApp />;
       case 'webapp':
         return <WebAppRunner customAppId={filePath} />;
     }
   };
+
+  const activeWidgets: DashboardWidgetId[] = settings.enabledWidgets?.length
+    ? settings.enabledWidgets
+    : ['clock', 'weather', 'hardware', 'notes'];
 
   return (
     <div
@@ -402,6 +454,7 @@ export function DesktopShell() {
           style={{ opacity: (100 - settings.brightness) / 140 }}
         />
       )}
+      {settings.nightLight && <div className="night-light-overlay" />}
 
       {/* Barra Superior GNOME 50 (Swipe horizontal troca Área de Trabalho) */}
       <header
@@ -465,19 +518,45 @@ export function DesktopShell() {
           </div>
         </div>
 
-        <button
-          type="button"
-          className={`topbar-pill tabular ${calendarOpen ? 'active' : ''}`}
-          style={{ fontSize: 13, fontWeight: 700 }}
-          onClick={() => {
-            setOverviewOpen(false);
-            setDrawerOpen(false);
-            setQuickSettingsOpen(false);
-            setCalendarOpen((v) => !v);
-          }}
-        >
-          {clock}
-        </button>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+          <button
+            type="button"
+            className={`topbar-pill tabular ${calendarOpen ? 'active' : ''}`}
+            style={{ fontSize: 13, fontWeight: 700 }}
+            onClick={() => {
+              setOverviewOpen(false);
+              setDrawerOpen(false);
+              setQuickSettingsOpen(false);
+              setCalendarOpen((v) => !v);
+            }}
+          >
+            {clock}
+          </button>
+
+          {liveActivity && (
+            <button
+              type="button"
+              className="live-pill"
+              onClick={() => openApp(liveActivity.appId)}
+              title="Abrir app ativo"
+            >
+              <span style={{ width: 6, height: 6, borderRadius: '50%', background: '#4ADE80' }} />
+              {liveActivity.label}
+            </button>
+          )}
+
+          {guestMode && (
+            <button
+              type="button"
+              className="topbar-pill"
+              style={{ background: 'rgba(245, 158, 11, 0.28)', color: '#FDE68A', fontSize: 11, fontWeight: 700 }}
+              onClick={exitGuestMode}
+              title="Encerrar sessão convidado"
+            >
+              <UserX size={12} /> Sair Convidado
+            </button>
+          )}
+        </div>
 
         <button
           type="button"
@@ -535,35 +614,182 @@ export function DesktopShell() {
           <div
             style={{
               margin: '10px 14px 0',
-              padding: '10px 14px',
-              borderRadius: 16,
-              background: 'rgba(18, 18, 24, 0.62)',
-              backdropFilter: 'blur(14px)',
-              WebkitBackdropFilter: 'blur(14px)',
-              border: '1px solid rgba(255,255,255,0.14)',
-              display: 'flex',
-              justifyContent: 'space-between',
-              alignItems: 'center',
-              gap: 10,
-              color: '#fff',
+              display: 'grid',
+              gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))',
+              gap: 8,
             }}
           >
-            <div>
-              <div className="tabular mono" style={{ fontSize: 24, fontWeight: 800, lineHeight: 1 }}>
-                {clock}
+            {activeWidgets.includes('clock') && (
+              <div
+                style={{
+                  padding: '10px 12px',
+                  borderRadius: 14,
+                  background: 'rgba(18, 18, 24, 0.65)',
+                  backdropFilter: 'blur(14px)',
+                  WebkitBackdropFilter: 'blur(14px)',
+                  border: '1px solid rgba(255,255,255,0.14)',
+                  color: '#fff',
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  gap: 8,
+                }}
+              >
+                <div>
+                  <div className="tabular mono" style={{ fontSize: 22, fontWeight: 800, lineHeight: 1 }}>
+                    {clock}
+                  </div>
+                  <div style={{ fontSize: 11, color: '#D1D5DB', marginTop: 3, textTransform: 'capitalize' }}>
+                    {new Date().toLocaleDateString('pt-BR', { weekday: 'short', day: 'numeric', month: 'short' })} • M{activeWorkspace}
+                  </div>
+                </div>
+                <button type="button" className="yaru-btn" style={{ padding: '5px 8px', fontSize: 11 }} onClick={() => openApp('tasks')}>
+                  <ListChecks size={12} color="#FBBF24" /> {loadTasks().filter((t) => t.status !== 'done').length}
+                </button>
               </div>
-              <div style={{ fontSize: 11.5, color: '#D1D5DB', marginTop: 3, textTransform: 'capitalize' }}>
-                {new Date().toLocaleDateString('pt-BR', { weekday: 'short', day: 'numeric', month: 'short' })} • Mesa {activeWorkspace}
-              </div>
-            </div>
-            <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
-              <button type="button" className="yaru-btn" style={{ padding: '5px 8px', fontSize: 11 }} onClick={() => openApp('tasks')}>
-                <ListChecks size={13} color="#FBBF24" /> Tarefas ({loadTasks().filter((t) => t.status !== 'done').length})
+            )}
+
+            {activeWidgets.includes('weather') && (
+              <button
+                type="button"
+                onClick={() => openApp('weather')}
+                style={{
+                  padding: '10px 12px',
+                  borderRadius: 14,
+                  background: 'rgba(14, 116, 144, 0.45)',
+                  backdropFilter: 'blur(14px)',
+                  WebkitBackdropFilter: 'blur(14px)',
+                  border: '1px solid rgba(255,255,255,0.16)',
+                  color: '#fff',
+                  textAlign: 'left',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                }}
+              >
+                <div>
+                  <div style={{ fontSize: 12, fontWeight: 700, display: 'flex', alignItems: 'center', gap: 5 }}>
+                    <CloudSun size={15} color="#7DD3FC" /> Clima Local
+                  </div>
+                  <div style={{ fontSize: 11, color: '#E0F2FE', marginTop: 2 }}>Toque para previsão</div>
+                </div>
+                <span style={{ fontSize: 12, fontWeight: 700 }}>Abrir →</span>
               </button>
-              <button type="button" className="yaru-btn" style={{ padding: '5px 8px', fontSize: 11 }} onClick={() => openApp('monitor')}>
-                {getVfsStats(vfs).files} arqs
+            )}
+
+            {activeWidgets.includes('hardware') && (
+              <button
+                type="button"
+                onClick={() => openApp('monitor')}
+                style={{
+                  padding: '10px 12px',
+                  borderRadius: 14,
+                  background: 'rgba(18, 18, 24, 0.65)',
+                  backdropFilter: 'blur(14px)',
+                  WebkitBackdropFilter: 'blur(14px)',
+                  border: '1px solid rgba(255,255,255,0.14)',
+                  color: '#fff',
+                  textAlign: 'left',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                }}
+              >
+                <div>
+                  <div style={{ fontSize: 12, fontWeight: 700, display: 'flex', alignItems: 'center', gap: 5 }}>
+                    <Activity size={14} color="#4ADE80" /> Sistema VFS
+                  </div>
+                  <div className="mono" style={{ fontSize: 11, color: '#D1D5DB', marginTop: 2 }}>
+                    {getVfsStats(vfs).files} arqs {deviceBattery.level !== null ? `• Bat ${deviceBattery.level}%` : ''}
+                  </div>
+                </div>
+                <span style={{ fontSize: 11, color: '#86EFAC' }}>Monitor</span>
               </button>
-            </div>
+            )}
+
+            {activeWidgets.includes('notes') && (
+              <button
+                type="button"
+                onClick={() => openApp('notes')}
+                style={{
+                  padding: '10px 12px',
+                  borderRadius: 14,
+                  background: 'rgba(131, 24, 67, 0.45)',
+                  backdropFilter: 'blur(14px)',
+                  WebkitBackdropFilter: 'blur(14px)',
+                  border: '1px solid rgba(255,255,255,0.16)',
+                  color: '#fff',
+                  textAlign: 'left',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                }}
+              >
+                <div>
+                  <div style={{ fontSize: 12, fontWeight: 700, display: 'flex', alignItems: 'center', gap: 5 }}>
+                    <StickyNote size={14} color="#F9A8D4" /> Notas & Tags
+                  </div>
+                  <div style={{ fontSize: 11, color: '#FCE7F3', marginTop: 2 }}>Obsidian Markdown</div>
+                </div>
+                <span style={{ fontSize: 11 }}>Abrir →</span>
+              </button>
+            )}
+
+            {activeWidgets.includes('remote') && (
+              <button
+                type="button"
+                onClick={() => openApp('remote')}
+                style={{
+                  padding: '10px 12px',
+                  borderRadius: 14,
+                  background: 'rgba(55, 48, 163, 0.48)',
+                  backdropFilter: 'blur(14px)',
+                  WebkitBackdropFilter: 'blur(14px)',
+                  border: '1px solid rgba(255,255,255,0.16)',
+                  color: '#fff',
+                  textAlign: 'left',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                }}
+              >
+                <div>
+                  <div style={{ fontSize: 12, fontWeight: 700, display: 'flex', alignItems: 'center', gap: 5 }}>
+                    <Monitor size={14} color="#A5B4FC" /> PC Remoto
+                  </div>
+                  <div style={{ fontSize: 11, color: '#E0E7FF', marginTop: 2 }}>Tela, Mouse & SSH</div>
+                </div>
+                <span style={{ fontSize: 11 }}>Conectar →</span>
+              </button>
+            )}
+
+            {activeWidgets.includes('music') && (
+              <button
+                type="button"
+                onClick={() => openApp(liveActivity ? liveActivity.appId : 'media')}
+                style={{
+                  padding: '10px 12px',
+                  borderRadius: 14,
+                  background: 'rgba(154, 52, 18, 0.48)',
+                  backdropFilter: 'blur(14px)',
+                  WebkitBackdropFilter: 'blur(14px)',
+                  border: '1px solid rgba(255,255,255,0.16)',
+                  color: '#fff',
+                  textAlign: 'left',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                }}
+              >
+                <div>
+                  <div style={{ fontSize: 12, fontWeight: 700, display: 'flex', alignItems: 'center', gap: 5 }}>
+                    <Music size={14} color="#FDBA74" /> {liveActivity ? liveActivity.label : 'Player de Mídia'}
+                  </div>
+                  <div style={{ fontSize: 11, color: '#FFEDD5', marginTop: 2 }}>Áudio e Vídeo Local</div>
+                </div>
+                <span style={{ fontSize: 11 }}>Tocar →</span>
+              </button>
+            )}
           </div>
         )}
 
@@ -1236,6 +1462,25 @@ export function DesktopShell() {
               >
                 <BellOff size={13} /> {settings.dndEnabled ? 'DND Ativo' : 'Não Perturbe'}
               </button>
+              <button
+                type="button"
+                className={`yaru-btn ${settings.nightLight ? 'primary' : ''}`}
+                style={{ flex: 1, fontSize: 11.5 }}
+                onClick={() => updateSettings({ nightLight: !settings.nightLight })}
+              >
+                <Eye size={13} /> {settings.nightLight ? 'Luz Noturna ON' : 'Luz Noturna'}
+              </button>
+              <button
+                type="button"
+                className="yaru-btn"
+                style={{ flex: 1, fontSize: 11.5 }}
+                onClick={() => {
+                  setQuickSettingsOpen(false);
+                  void takeSystemScreenshot();
+                }}
+              >
+                <Scissors size={13} /> Print Tela
+              </button>
               {isLandscape && (
                 <button
                   type="button"
@@ -1257,6 +1502,58 @@ export function DesktopShell() {
               >
                 <EyeOff size={13} /> Ícones
               </button>
+            </div>
+
+            <div style={{ borderTop: '1px solid rgba(255,255,255,0.12)', paddingTop: 8, display: 'flex', flexDirection: 'column', gap: 6 }}>
+              <div style={{ fontSize: 11.5, color: '#D1D5DB', fontWeight: 700 }}>Perfis do Sistema</div>
+              <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap' }}>
+                {([
+                  { id: 'normal', label: 'Normal' },
+                  { id: 'focus', label: 'Foco' },
+                  { id: 'night', label: 'Noite' },
+                  { id: 'eco', label: 'Eco' },
+                  { id: 'work', label: 'Trabalho' },
+                ] as const).map((prof) => (
+                  <button
+                    key={prof.id}
+                    type="button"
+                    className={`yaru-btn ${(settings.activeProfile || 'normal') === prof.id ? 'primary' : ''}`}
+                    style={{ padding: '4px 9px', fontSize: 11 }}
+                    onClick={() => applySystemProfile(prof.id)}
+                  >
+                    {prof.label}
+                  </button>
+                ))}
+              </div>
+              <div style={{ fontSize: 11.5, color: '#D1D5DB', fontWeight: 700, marginTop: 2 }}>Central de Widgets</div>
+              <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap' }}>
+                {([
+                  { id: 'clock', label: 'Relógio' },
+                  { id: 'weather', label: 'Clima' },
+                  { id: 'hardware', label: 'Hardware' },
+                  { id: 'notes', label: 'Notas' },
+                  { id: 'remote', label: 'PC Remoto' },
+                  { id: 'music', label: 'Mídia' },
+                ] as { id: DashboardWidgetId; label: string }[]).map((w) => {
+                  const enabled = activeWidgets.includes(w.id);
+                  return (
+                    <button
+                      key={w.id}
+                      type="button"
+                      className={`yaru-btn ${enabled ? 'primary' : ''}`}
+                      style={{ padding: '4px 8px', fontSize: 11 }}
+                      onClick={() => {
+                        const next = enabled
+                          ? activeWidgets.filter((x) => x !== w.id)
+                          : [...activeWidgets, w.id];
+                        updateSettings({ enabledWidgets: next });
+                      }}
+                    >
+                      {w.label}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
 
             {clipboardHistory.length > 0 && (
@@ -1296,6 +1593,26 @@ export function DesktopShell() {
 
       {/* Overlay: Multitarefa / Atividades + Busca Global GNOME */}
       {overviewOpen && (() => {
+        const quickCmd = parseQuickCommand(globalQuery);
+        const executeQuickAction = () => {
+          if (!quickCmd) return;
+          setGlobalQuery('');
+          setOverviewOpen(false);
+          if (quickCmd.type === 'toggleTorch') void toggleTorch();
+          else if (quickCmd.type === 'setTheme') updateSettings({ theme: quickCmd.theme });
+          else if (quickCmd.type === 'setProfile') applySystemProfile(quickCmd.profile);
+          else if (quickCmd.type === 'screenshot') void takeSystemScreenshot();
+          else if (quickCmd.type === 'lock') setStage('locked');
+          else if (quickCmd.type === 'enterGuest') enterGuestMode();
+          else if (quickCmd.type === 'openApp') openApp(quickCmd.appId);
+          else if (quickCmd.type === 'startTimer') {
+            openApp('habits');
+            showToast(`Timer sugerido: ${quickCmd.minutes} min (abra Pomodoro Pro)`);
+          } else if (quickCmd.type === 'pingHost') {
+            openApp('nettools');
+            showToast(`Host alvo: ${quickCmd.host}`);
+          }
+        };
         const gq = globalQuery.trim().toLowerCase();
         let calcPreview: string | null = null;
         if (gq && /^[0-9+\-*/().\s]+$/.test(gq) && /[+\-*/]/.test(gq)) {
@@ -1343,9 +1660,15 @@ export function DesktopShell() {
 
             <input
               className="yaru-input"
-              placeholder="Busca Global GNOME (apps, arquivos, pacotes ou 1250*0.15)..."
+              placeholder="Busca Global GNOME, cálculo ou > comando (ex: > foco, > lanterna, > print)..."
               value={globalQuery}
               onChange={(e) => setGlobalQuery(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && quickCmd) {
+                  e.preventDefault();
+                  executeQuickAction();
+                }
+              }}
               onClick={(e) => e.stopPropagation()}
               style={{
                 background: 'rgba(255,255,255,0.12)',
@@ -1360,6 +1683,24 @@ export function DesktopShell() {
                 onClick={(e) => e.stopPropagation()}
                 style={{ flex: 1, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 8 }}
               >
+                {quickCmd && (
+                  <button
+                    type="button"
+                    className="yaru-card"
+                    style={{
+                      border: '1px solid var(--yaru-accent)',
+                      background: 'rgba(233,84,32,0.22)',
+                      textAlign: 'left',
+                      color: '#fff',
+                      cursor: 'pointer',
+                    }}
+                    onClick={executeQuickAction}
+                  >
+                    <div style={{ fontSize: 11, color: '#FDE68A', fontWeight: 700 }}>COMANDO RÁPIDO (ENTER)</div>
+                    <strong style={{ fontSize: 15 }}>⚡ {quickCmd.label}</strong>
+                  </button>
+                )}
+
                 {calcPreview && (
                   <div className="yaru-card" style={{ border: '1px solid var(--yaru-accent)' }}>
                     <div style={{ fontSize: 11, color: '#9CA3AF' }}>Calculadora Rápida</div>

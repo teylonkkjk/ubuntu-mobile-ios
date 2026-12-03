@@ -17,6 +17,13 @@ export const BACKUP_STORAGE_KEYS = [
   'ubuntu_desktop_folders_v1',
   'ubuntu_notifications_v1',
   'ubuntu_terminal_snippets_v1',
+  'ubuntu_automations_v1',
+  'ubuntu_wallet_v1',
+  'ubuntu_habits_v1',
+  'ubuntu_contacts_v1',
+  'ubuntu_rss_v1',
+  'ubuntu_games_highscores_v1',
+  'ubuntu_secret_files_cipher_v1',
 ];
 
 export interface FullBackupPayload {

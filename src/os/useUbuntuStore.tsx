@@ -11,13 +11,20 @@ import type {
   AppId,
   CustomInstalledApp,
   DesktopFolder,
+  LiveActivityState,
   OpenAppWindow,
   SystemNotification,
   UbuntuSettings,
   WorkspaceId,
 } from './types';
-import { onNativeBrowserDownload, onNativeBrowserInstallApp, openUrlNative } from './nativeBrowser';
 import {
+  onNativeBrowserBookmark,
+  onNativeBrowserDownload,
+  onNativeBrowserInstallApp,
+  openUrlNative,
+} from './nativeBrowser';
+import {
+  captureNativeScreenshot,
   getDeviceStatus,
   type HapticStyle,
   setNativeBrightness,
@@ -84,6 +91,14 @@ const APP_TITLES: Record<AppId, string> = {
   ai: 'IA Ubuntu',
   nettools: 'NetTools',
   games: 'Jogos Ubuntu',
+  automations: 'Automações',
+  wallet: 'Ubuntu Wallet',
+  habits: 'Hábitos & Foco',
+  reader: 'Leitor eBook',
+  contacts: 'Contatos',
+  sensors: 'Sensores',
+  rss: 'Notícias RSS',
+  scripthub: 'Ubuntu Hub',
 };
 
 const DEFAULT_SETTINGS: UbuntuSettings = {
@@ -168,6 +183,13 @@ interface UbuntuContextValue {
   deleteDesktopFolder: (id: string) => void;
   toggleAppInFolder: (folderId: string, appId: AppId) => void;
   openInSplitView: (appId: AppId) => void;
+  liveActivity: LiveActivityState | null;
+  setLiveActivity: React.Dispatch<React.SetStateAction<LiveActivityState | null>>;
+  guestMode: boolean;
+  enterGuestMode: () => void;
+  exitGuestMode: () => void;
+  applySystemProfile: (profile: NonNullable<UbuntuSettings['activeProfile']>) => void;
+  takeSystemScreenshot: () => Promise<void>;
 }
 
 const UbuntuContext = createContext<UbuntuContextValue | null>(null);
@@ -272,6 +294,8 @@ export function UbuntuProvider({ children }: { children: React.ReactNode }) {
   const [clipboardHistory, setClipboardHistory] = useState<string[]>(loadClipboard);
   const [notifications, setNotifications] = useState<SystemNotification[]>(loadNotifications);
   const [desktopFolders, setDesktopFolders] = useState<DesktopFolder[]>(loadFolders);
+  const [liveActivity, setLiveActivity] = useState<LiveActivityState | null>(null);
+  const [guestMode, setGuestMode] = useState(false);
   const [deviceBattery, setDeviceBattery] = useState<{ level: number | null; isCharging: boolean }>({
     level: null,
     isCharging: false,
@@ -280,6 +304,7 @@ export function UbuntuProvider({ children }: { children: React.ReactNode }) {
   const [toast, setToast] = useState<string | null>(null);
   const toastTimerRef = useRef<number | null>(null);
   const vfsHydratedRef = useRef(false);
+  const guestSnapshotRef = useRef<{ vfs: VfsNode; userName: string; windows: OpenAppWindow[] } | null>(null);
 
   const pushNotification = useCallback(
     (title: string, body: string, kind: SystemNotification['kind'] = 'info') => {
@@ -340,6 +365,7 @@ export function UbuntuProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   useEffect(() => {
+    if (guestMode) return;
     vfsHydratedRef.current = true;
     void saveVfsToIndexedDb(vfs);
     try {
@@ -348,45 +374,51 @@ export function UbuntuProvider({ children }: { children: React.ReactNode }) {
         localStorage.setItem(VFS_KEY, json);
       }
     } catch {}
-  }, [vfs]);
+  }, [vfs, guestMode]);
 
   useEffect(() => {
+    document.documentElement.setAttribute('data-theme', settings.theme);
+    document.documentElement.style.setProperty('--yaru-accent', settings.accentColor);
+    if (guestMode) return;
     try {
       localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
     } catch {}
-    document.documentElement.setAttribute('data-theme', settings.theme);
-    document.documentElement.style.setProperty('--yaru-accent', settings.accentColor);
-  }, [settings]);
+  }, [settings, guestMode]);
 
   useEffect(() => {
+    if (guestMode) return;
     try {
       localStorage.setItem(EXTRA_PKGS_KEY, JSON.stringify(installedExtra));
     } catch {}
-  }, [installedExtra]);
+  }, [installedExtra, guestMode]);
 
   useEffect(() => {
+    if (guestMode) return;
     try {
       localStorage.setItem(CUSTOM_APPS_KEY, JSON.stringify(customApps));
     } catch {}
-  }, [customApps]);
+  }, [customApps, guestMode]);
 
   useEffect(() => {
+    if (guestMode) return;
     try {
       localStorage.setItem(CLIPBOARD_KEY, JSON.stringify(clipboardHistory));
     } catch {}
-  }, [clipboardHistory]);
+  }, [clipboardHistory, guestMode]);
 
   useEffect(() => {
+    if (guestMode) return;
     try {
       localStorage.setItem(NOTIFICATION_KEY, JSON.stringify(notifications));
     } catch {}
-  }, [notifications]);
+  }, [notifications, guestMode]);
 
   useEffect(() => {
+    if (guestMode) return;
     try {
       localStorage.setItem(FOLDERS_KEY, JSON.stringify(desktopFolders));
     } catch {}
-  }, [desktopFolders]);
+  }, [desktopFolders, guestMode]);
 
   const copyToClipboard = useCallback(
     (text: string) => {
@@ -640,9 +672,25 @@ export function UbuntuProvider({ children }: { children: React.ReactNode }) {
       });
     });
 
+    const unsubBookmark = onNativeBrowserBookmark((ev) => {
+      if (!ev.url) return;
+      try {
+        const key = 'ubuntu_chromium_bookmarks_v1';
+        const raw = localStorage.getItem(key);
+        const cur = raw ? (JSON.parse(raw) as { title: string; url: string; emoji?: string }[]) : [];
+        const next = [
+          { title: ev.title || ev.url, url: ev.url, emoji: '★' },
+          ...cur.filter((b) => b.url !== ev.url),
+        ];
+        localStorage.setItem(key, JSON.stringify(next));
+      } catch {}
+      showToast(`Favorito salvo: ${ev.title || ev.url}`);
+    });
+
     return () => {
       unsubDownload();
       unsubInstall();
+      unsubBookmark();
     };
   }, [installCustomApp, showToast]);
 
@@ -746,6 +794,106 @@ export function UbuntuProvider({ children }: { children: React.ReactNode }) {
     [activeWindowId, activeWorkspace, openApp, triggerHaptic],
   );
 
+  const applySystemProfile = useCallback(
+    (profile: NonNullable<UbuntuSettings['activeProfile']>) => {
+      triggerHaptic('light');
+      switch (profile) {
+        case 'focus':
+          updateSettings({ activeProfile: 'focus', dndEnabled: true, nightLight: false, brightness: 85 });
+          showToast('Perfil Foco ativo (Não Perturbe ON)');
+          break;
+        case 'night':
+          updateSettings({ activeProfile: 'night', theme: 'dark', nightLight: true, brightness: 55, dndEnabled: true });
+          showToast('Modo Noite ativo (Filtro Azul + Escuro)');
+          break;
+        case 'eco':
+          updateSettings({ activeProfile: 'eco', theme: 'dark', brightness: 45, nightLight: false });
+          showToast('Perfil Economia ativo (Brilho 45%)');
+          break;
+        case 'work':
+          updateSettings({ activeProfile: 'work', dndEnabled: false, nightLight: false, brightness: 95 });
+          showToast('Perfil Trabalho ativo');
+          break;
+        default:
+          updateSettings({ activeProfile: 'normal', dndEnabled: false, nightLight: false, brightness: 100 });
+          showToast('Perfil Normal restaurado');
+          break;
+      }
+    },
+    [triggerHaptic, updateSettings, showToast],
+  );
+
+  const enterGuestMode = useCallback(() => {
+    if (guestMode) return;
+    guestSnapshotRef.current = {
+      vfs,
+      userName: settings.userName,
+      windows,
+    };
+    setGuestMode(true);
+    setVfs(createInitialVfs());
+    setWindows([]);
+    setActiveWindowId(null);
+    setSplitWindowId(null);
+    setCwd('/home/ubuntu');
+    setSettings((prev) => ({ ...prev, userName: 'convidado' }));
+    setStage('desktop');
+    showToast('Modo Convidado ativo — sessão isolada e temporária');
+  }, [guestMode, vfs, settings.userName, windows, showToast]);
+
+  const exitGuestMode = useCallback(() => {
+    const snap = guestSnapshotRef.current;
+    if (snap) {
+      setVfs(snap.vfs);
+      setWindows(snap.windows);
+      setSettings((prev) => ({ ...prev, userName: snap.userName }));
+      guestSnapshotRef.current = null;
+    }
+    setActiveWindowId(null);
+    setSplitWindowId(null);
+    setGuestMode(false);
+    setStage('locked');
+    showToast('Sessão Convidado encerrada e limpa.');
+  }, [showToast]);
+
+  const takeSystemScreenshot = useCallback(async () => {
+    triggerHaptic('medium');
+    setQuickSettingsOpen(false);
+    await new Promise((r) => window.setTimeout(r, 120));
+    let dataUrl = await captureNativeScreenshot();
+    if (!dataUrl && typeof document !== 'undefined') {
+      const canvas = document.createElement('canvas');
+      canvas.width = 720;
+      canvas.height = 420;
+      const ctx = canvas.getContext('2d');
+      if (ctx) {
+        const g = ctx.createLinearGradient(0, 0, 720, 420);
+        g.addColorStop(0, '#300A24');
+        g.addColorStop(1, '#111827');
+        ctx.fillStyle = g;
+        ctx.fillRect(0, 0, 720, 420);
+        ctx.fillStyle = '#E95420';
+        ctx.fillRect(28, 28, 12, 364);
+        ctx.fillStyle = '#FFFFFF';
+        ctx.font = 'bold 28px sans-serif';
+        ctx.fillText('Ubuntu 26.04.1 LTS — Captura de Tela', 60, 82);
+        ctx.fillStyle = '#CBD5E1';
+        ctx.font = '18px monospace';
+        ctx.fillText(`${settings.userName}@${settings.hostname} • ${new Date().toLocaleString('pt-BR')}`, 60, 128);
+        ctx.fillText(`Janelas abertas: ${windows.map((w) => w.title).join(', ') || 'Área de Trabalho'}`, 60, 168);
+        dataUrl = canvas.toDataURL('image/jpeg', 0.85);
+      }
+    }
+    if (!dataUrl) {
+      showToast('Não foi possível capturar a tela.');
+      return;
+    }
+    const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+    const dest = `/home/ubuntu/Imagens/Screenshots/screenshot_${stamp}.jpg`;
+    setVfs((prev) => writeFile(mkdir(prev, '/home/ubuntu/Imagens/Screenshots', true), dest, dataUrl, false));
+    showToast(`Screenshot salva em Imagens/Screenshots`);
+  }, [triggerHaptic, settings.userName, settings.hostname, windows, showToast]);
+
   const launchCustomApp = useCallback(
     (app: CustomInstalledApp) => {
       setOverviewOpen(false);
@@ -822,6 +970,13 @@ export function UbuntuProvider({ children }: { children: React.ReactNode }) {
       deleteDesktopFolder,
       toggleAppInFolder,
       openInSplitView,
+      liveActivity,
+      setLiveActivity,
+      guestMode,
+      enterGuestMode,
+      exitGuestMode,
+      applySystemProfile,
+      takeSystemScreenshot,
     }),
     [
       stage,
@@ -874,6 +1029,12 @@ export function UbuntuProvider({ children }: { children: React.ReactNode }) {
       deleteDesktopFolder,
       toggleAppInFolder,
       openInSplitView,
+      liveActivity,
+      guestMode,
+      enterGuestMode,
+      exitGuestMode,
+      applySystemProfile,
+      takeSystemScreenshot,
     ],
   );
 

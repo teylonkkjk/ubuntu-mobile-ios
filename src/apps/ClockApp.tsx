@@ -50,7 +50,7 @@ function fmtStopwatch(ms: number): string {
 }
 
 export function ClockApp() {
-  const { showToast } = useUbuntu();
+  const { showToast, setLiveActivity } = useUbuntu();
   const [tab, setTab] = useState<ClockTab>('world');
   const [now, setNow] = useState(() => new Date());
 
@@ -119,18 +119,26 @@ export function ClockApp() {
       setTimerLeftSec((prev) => {
         if (prev <= 1) {
           setTimerRunning(false);
+          setLiveActivity(null);
           playBeep();
           showToast('Timer concluído!');
           return 0;
         }
-        return prev - 1;
+        const nxt = prev - 1;
+        setLiveActivity({
+          kind: 'timer',
+          label: `⏱ ${String(Math.floor(nxt / 60)).padStart(2, '0')}:${String(nxt % 60).padStart(2, '0')}`,
+          appId: 'clock',
+        });
+        return nxt;
       });
     }, 1000);
     return () => window.clearInterval(id);
-  }, [timerRunning, showToast]);
+  }, [timerRunning, showToast, setLiveActivity]);
 
   const setPresetTimer = (mins: number) => {
     setTimerRunning(false);
+    setLiveActivity(null);
     setTimerInputMin(mins);
     setTimerTotalSec(mins * 60);
     setTimerLeftSec(mins * 60);
@@ -141,6 +149,11 @@ export function ClockApp() {
     setTimerRunning((running) => {
       const next = !running;
       if (next) {
+        setLiveActivity({
+          kind: 'timer',
+          label: `⏱ ${String(Math.floor(timerLeftSec / 60)).padStart(2, '0')}:${String(timerLeftSec % 60).padStart(2, '0')}`,
+          appId: 'clock',
+        });
         void scheduleNativeNotification({
           id: 'ubuntu_timer',
           title: 'Timer Ubuntu Concluído',
@@ -148,6 +161,7 @@ export function ClockApp() {
           delaySeconds: Math.max(1, timerLeftSec),
         });
       } else {
+        setLiveActivity(null);
         void cancelNativeNotification('ubuntu_timer');
       }
       return next;
