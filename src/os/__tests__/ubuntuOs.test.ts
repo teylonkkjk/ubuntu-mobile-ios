@@ -954,7 +954,7 @@ describe('AI Agent parser, Remote PC 4.0 adaptive profile & Native System fallba
     const exported = exportVCard([
       {
         id: '1',
-        name: 'Teylon Dev',
+        name: 'Ubuntu User',
         phone: '+55 11 98888-7777',
         email: 'dev@ubuntu.local',
         org: 'Ubuntu Mobile',
@@ -964,7 +964,7 @@ describe('AI Agent parser, Remote PC 4.0 adaptive profile & Native System fallba
     expect(exported).toContain('BEGIN:VCARD');
     const parsed = parseVCard(exported);
     expect(parsed).toHaveLength(1);
-    expect(parsed[0]?.name).toBe('Teylon Dev');
+    expect(parsed[0]?.name).toBe('Ubuntu User');
     expect(parsed[0]?.phone).toBe('+55 11 98888-7777');
     expect(parsed[0]?.email).toBe('dev@ubuntu.local');
     expect(parsed[0]?.org).toBe('Ubuntu Mobile');

@@ -2,6 +2,14 @@ node_modules/
 dist/
 build_ios/
 release-ipa/
+coverage/
 .DS_Store
 *.ipa
+*.p12
+*.mobileprovision
+*.key
+*.pem
+*.log
+.env
+.env.*
 ios/App/Pods/

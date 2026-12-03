@@ -293,7 +293,7 @@ export function AiCopilotApp({ initialPrompt }: { initialPrompt?: string }) {
         const d = res.data as { choices?: { message?: { content?: string } }[] };
         reply = d.choices?.[0]?.message?.content || 'Sem resposta.';
       } else {
-        const url = cfg.endpointUrl.trim() || 'http://192.168.0.106:11434/api/chat';
+        const url = cfg.endpointUrl.trim() || 'http://192.168.1.100:11434/api/chat';
         const res = await postJson(url, {}, {
           model: cfg.model.trim() || 'llama3.2',
           stream: false,
@@ -414,7 +414,7 @@ export function AiCopilotApp({ initialPrompt }: { initialPrompt?: string }) {
                 ...c,
                 provider: p,
                 model: p === 'gemini' ? 'gemini-2.5-flash' : p === 'ollama' ? 'llama3.2' : 'llama-3.3-70b-versatile',
-                endpointUrl: p === 'ollama' ? 'http://192.168.0.106:11434/api/chat' : 'https://api.groq.com/openai/v1/chat/completions',
+                endpointUrl: p === 'ollama' ? 'http://192.168.1.100:11434/api/chat' : 'https://api.groq.com/openai/v1/chat/completions',
               }));
             }}
           >

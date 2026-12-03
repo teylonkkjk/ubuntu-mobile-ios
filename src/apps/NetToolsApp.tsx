@@ -44,7 +44,7 @@ export function NetToolsApp() {
   const [speedResult, setSpeedResult] = useState<string | null>(null);
   const [testingSpeed, setTestingSpeed] = useState(false);
 
-  const [lanHost, setLanHost] = useState('192.168.0.106');
+  const [lanHost, setLanHost] = useState('192.168.1.100');
   const [portResults, setPortResults] = useState<{ port: number; state: string; ms: number }[]>([]);
   const [scanningPorts, setScanningPorts] = useState(false);
 
@@ -253,7 +253,7 @@ export function NetToolsApp() {
           <div className="yaru-card" style={{ display: 'flex', flexDirection: 'column', gap: 9 }}>
             <strong style={{ fontSize: 13.5 }}>Scanner de Portas HTTP na Rede Local</strong>
             <div style={{ display: 'flex', gap: 6 }}>
-              <input className="yaru-input mono" style={{ flex: 1, fontSize: 16 }} value={lanHost} onChange={(e) => setLanHost(e.target.value)} placeholder="IP do notebook (ex: 192.168.0.106)" />
+              <input className="yaru-input mono" style={{ flex: 1, fontSize: 16 }} value={lanHost} onChange={(e) => setLanHost(e.target.value)} placeholder="IP do notebook (ex: 192.168.1.100)" />
               <button type="button" className="yaru-btn primary" disabled={scanningPorts} onClick={() => void scanLanPorts()}>
                 {scanningPorts ? 'Testando...' : 'Escanear'}
               </button>

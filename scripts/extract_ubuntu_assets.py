@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import json
 import lzma
+import os
 import re
 import struct
+import sys
 import zlib
 from pathlib import Path
 
-ISO_PATH = Path(r"C:\Users\dev.teylonkkjk\Downloads\ubuntu-26.04.1-desktop-amd64.iso")
+ISO_PATH = Path(sys.argv[1] if len(sys.argv) > 1 else os.environ.get("UBUNTU_ISO_PATH", "ubuntu-26.04.1-desktop-amd64.iso"))
 ROOT = Path(__file__).resolve().parent.parent
 OUT_JSON = ROOT / "src" / "os" / "isoData.json"
 WALLPAPER_DIR = ROOT / "public" / "ubuntu" / "wallpapers"

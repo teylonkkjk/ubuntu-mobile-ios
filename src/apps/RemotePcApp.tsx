@@ -47,7 +47,7 @@ interface RemotePcProfile {
 }
 
 const DEFAULT_PROFILE: RemotePcProfile = {
-  serverUrl: 'http://192.168.0.106:8765',
+  serverUrl: 'http://192.168.1.100:8765',
   pin: '',
   macAddress: '',
   wolRelayUrl: '',
@@ -409,7 +409,7 @@ export function RemotePcApp() {
             className="yaru-input mono"
             value={profile.serverUrl}
             onChange={(e) => updateProfile({ serverUrl: e.target.value })}
-            placeholder="http://192.168.0.106:8765"
+            placeholder="http://192.168.1.100:8765"
             autoCapitalize="off"
             style={{ flex: 2, fontSize: 16 }}
           />
