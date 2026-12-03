@@ -21,6 +21,7 @@ import { cloneGitHubRepo, findGitRoot, pushFileToGitHub, runCurlHttp, runGitComm
 import { findLanguageByPath, LANGUAGE_CATALOG, type LanguageSpec } from '../os/remoteCompiler';
 import { executeShellLine } from '../os/shellEngine';
 import { useUbuntu } from '../os/useUbuntuStore';
+import { bundleLocalHtml } from '../os/webBundler';
 import {
   findNodes,
   getNode,
@@ -392,7 +393,11 @@ export function VSCodeApp({ initialPath }: { initialPath?: string }) {
       setCwd(workingCwd);
       setInstalledExtra(workingExtra);
       setDirtyTabs((prev) => ({ ...prev, [activeTab]: false }));
-      setRunResult(res);
+      if (res.isHtmlPreview) {
+        setRunResult({ ...res, htmlContent: bundleLocalHtml(workingVfs, activeTab) || res.htmlContent });
+      } else {
+        setRunResult(res);
+      }
       setPanelOpen(true);
       setPanelTab('output');
     } catch (err) {

@@ -524,7 +524,7 @@ export function TerminalApp() {
               flex: 1,
               overflowY: 'auto',
               padding: 12,
-              fontSize: 12.5,
+              fontSize: settings.codeFontSize ?? 13,
               lineHeight: 1.45,
               whiteSpace: 'pre-wrap',
               wordBreak: 'break-word',

@@ -4,6 +4,8 @@ import {
   FileText,
   Image as ImageIcon,
   Maximize2,
+  RotateCw,
+  SlidersHorizontal,
   Trash2,
   Upload,
   X,
@@ -23,6 +25,10 @@ export function GalleryApp({ initialPath }: { initialPath?: string }) {
   const [selectedWallpaperId, setSelectedWallpaperId] = useState<string | null>(null);
   const [zoom, setZoom] = useState<1 | 1.5 | 2>(1);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
+  const [editing, setEditing] = useState(false);
+  const [rotDeg, setRotDeg] = useState(0);
+  const [brightnessPct, setBrightnessPct] = useState(100);
+  const [filterKind, setFilterKind] = useState<'none' | 'grayscale(100%)' | 'sepia(85%)' | 'contrast(135%)' | 'invert(90%)'>('none');
   const importRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
@@ -30,6 +36,10 @@ export function GalleryApp({ initialPath }: { initialPath?: string }) {
       setSelectedPath(initialPath);
       setTab('media');
       setZoom(1);
+      setEditing(false);
+      setRotDeg(0);
+      setBrightnessPct(100);
+      setFilterKind('none');
     }
   }, [initialPath]);
 
@@ -135,14 +145,24 @@ export function GalleryApp({ initialPath }: { initialPath?: string }) {
             <strong style={{ fontSize: 13 }}>{activeMedia.name}</strong>
             <div style={{ display: 'flex', gap: 6 }}>
               {!activeMedia.isPdf && (
-                <button
-                  type="button"
-                  className="yaru-btn"
-                  style={{ padding: '4px 8px', fontSize: 11.5 }}
-                  onClick={() => setZoom((z) => (z === 1 ? 1.5 : z === 1.5 ? 2 : 1))}
-                >
-                  <ZoomIn size={13} /> {Math.round(zoom * 100)}%
-                </button>
+                <>
+                  <button
+                    type="button"
+                    className={`yaru-btn ${editing ? 'primary' : ''}`}
+                    style={{ padding: '4px 8px', fontSize: 11.5 }}
+                    onClick={() => setEditing((v) => !v)}
+                  >
+                    <SlidersHorizontal size={13} /> Editar
+                  </button>
+                  <button
+                    type="button"
+                    className="yaru-btn"
+                    style={{ padding: '4px 8px', fontSize: 11.5 }}
+                    onClick={() => setZoom((z) => (z === 1 ? 1.5 : z === 1.5 ? 2 : 1))}
+                  >
+                    <ZoomIn size={13} /> {Math.round(zoom * 100)}%
+                  </button>
+                </>
               )}
               <button
                 type="button"
@@ -180,8 +200,77 @@ export function GalleryApp({ initialPath }: { initialPath?: string }) {
                   objectFit: 'contain',
                   display: 'block',
                   margin: '0 auto',
+                  transform: `rotate(${rotDeg}deg)`,
+                  filter: `${filterKind === 'none' ? '' : `${filterKind} `}brightness(${brightnessPct}%)`.trim(),
                 }}
               />
+            </div>
+          )}
+
+          {!activeMedia.isPdf && editing && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 8, paddingTop: 6, borderTop: '1px solid var(--yaru-border)' }}>
+              <div style={{ display: 'flex', gap: 6, overflowX: 'auto' }}>
+                <button type="button" className="yaru-btn" style={{ fontSize: 11.5, flexShrink: 0 }} onClick={() => setRotDeg((r) => (r + 90) % 360)}>
+                  <RotateCw size={12} /> Girar 90° ({rotDeg}°)
+                </button>
+                {[
+                  { id: 'none' as const, label: 'Normal' },
+                  { id: 'grayscale(100%)' as const, label: 'P&B' },
+                  { id: 'sepia(85%)' as const, label: 'Sépia' },
+                  { id: 'contrast(135%)' as const, label: 'Contraste' },
+                  { id: 'invert(90%)' as const, label: 'Invertido' },
+                ].map((f) => (
+                  <button
+                    key={f.id}
+                    type="button"
+                    className={`yaru-btn ${filterKind === f.id ? 'primary' : ''}`}
+                    style={{ fontSize: 11.5, flexShrink: 0 }}
+                    onClick={() => setFilterKind(f.id)}
+                  >
+                    {f.label}
+                  </button>
+                ))}
+              </div>
+              <div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11.5 }}>
+                  <span>Brilho</span>
+                  <span>{brightnessPct}%</span>
+                </div>
+                <input type="range" min={50} max={160} value={brightnessPct} onChange={(e) => setBrightnessPct(Number(e.target.value))} style={{ width: '100%' }} />
+              </div>
+              <button
+                type="button"
+                className="yaru-btn primary"
+                onClick={() => {
+                  const img = new Image();
+                  img.onload = () => {
+                    const swap = rotDeg === 90 || rotDeg === 270;
+                    const cw = swap ? img.height : img.width;
+                    const ch = swap ? img.width : img.height;
+                    const canvas = document.createElement('canvas');
+                    canvas.width = cw;
+                    canvas.height = ch;
+                    const ctx = canvas.getContext('2d');
+                    if (!ctx) return;
+                    try {
+                      ctx.filter = `${filterKind === 'none' ? '' : `${filterKind} `}brightness(${brightnessPct}%)`.trim();
+                    } catch {}
+                    ctx.translate(cw / 2, ch / 2);
+                    ctx.rotate((rotDeg * Math.PI) / 180);
+                    ctx.drawImage(img, -img.width / 2, -img.height / 2);
+                    const out = canvas.toDataURL('image/jpeg', 0.9);
+                    const base = activeMedia.name.replace(/\.[^.]+$/, '');
+                    const dest = `/home/ubuntu/Imagens/${base}_edit_${Date.now().toString(36)}.jpg`;
+                    setVfs((prev) => writeFile(mkdir(prev, '/home/ubuntu/Imagens', true), dest, out, false));
+                    setSelectedPath(dest);
+                    setEditing(false);
+                    setStatusMsg(`Foto editada salva em ${dest}`);
+                  };
+                  img.src = activeMedia.content;
+                }}
+              >
+                <Check size={14} /> Salvar Cópia Editada
+              </button>
             </div>
           )}
 

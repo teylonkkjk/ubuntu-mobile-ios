@@ -2,7 +2,7 @@ import { ExternalLink, Pin, RotateCw, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { openUrlNative } from '../os/nativeBrowser';
 import { useUbuntu } from '../os/useUbuntuStore';
-import { readFile } from '../os/vfs';
+import { bundleLocalHtml } from '../os/webBundler';
 
 export function WebAppRunner({ customAppId }: { customAppId?: string }) {
   const { customApps, vfs, openApp, uninstallCustomApp, togglePinCustomApp } = useUbuntu();
@@ -20,7 +20,7 @@ export function WebAppRunner({ customAppId }: { customAppId?: string }) {
     );
   }
 
-  const localHtml = app.kind === 'localHtml' ? readFile(vfs, app.target) : null;
+  const localHtml = app.kind === 'localHtml' ? bundleLocalHtml(vfs, app.target) || null : null;
 
   return (
     <div style={{ flex: 1, display: 'flex', flexDirection: 'column', minHeight: 0 }}>

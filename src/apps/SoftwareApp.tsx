@@ -1,5 +1,7 @@
 import {
   BookOpen,
+  Bot,
+  Box,
   Camera,
   Check,
   Clock,
@@ -10,12 +12,14 @@ import {
   Database,
   Download,
   ExternalLink,
+  Gamepad2,
   HardDrive,
   Image as ImageIcon,
   KeyRound,
   ListChecks,
   Monitor,
   Music,
+  Network,
   Package,
   Palette,
   Pin,
@@ -936,6 +940,58 @@ export function SoftwareApp() {
                 </div>
               </div>
               <button type="button" className="yaru-btn" onClick={() => openApp('converter')}>Abrir</button>
+            </div>
+
+            <div className="yaru-card" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                <div style={{ width: 38, height: 38, borderRadius: 10, background: 'linear-gradient(135deg, #0284C7, #075985)', display: 'grid', placeItems: 'center', flexShrink: 0 }}>
+                  <Box size={20} color="#fff" />
+                </div>
+                <div>
+                  <strong style={{ fontSize: 14 }}>Docker & Containers</strong>
+                  <div style={{ fontSize: 11.5, color: '#22C55E' }}>Gerencie containers nginx, node, python, postgres e redis</div>
+                </div>
+              </div>
+              <button type="button" className="yaru-btn" onClick={() => openApp('docker')}>Abrir</button>
+            </div>
+
+            <div className="yaru-card" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                <div style={{ width: 38, height: 38, borderRadius: 10, background: 'linear-gradient(135deg, #8B5CF6, #4C1D95)', display: 'grid', placeItems: 'center', flexShrink: 0 }}>
+                  <Bot size={20} color="#fff" />
+                </div>
+                <div>
+                  <strong style={{ fontSize: 14 }}>IA Ubuntu (Gemini / Groq / Ollama)</strong>
+                  <div style={{ fontSize: 11.5, color: '#22C55E' }}>Chat e geração de código salvando direto em /home/ubuntu</div>
+                </div>
+              </div>
+              <button type="button" className="yaru-btn" onClick={() => openApp('ai')}>Abrir</button>
+            </div>
+
+            <div className="yaru-card" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                <div style={{ width: 38, height: 38, borderRadius: 10, background: 'linear-gradient(135deg, #059669, #064E3B)', display: 'grid', placeItems: 'center', flexShrink: 0 }}>
+                  <Network size={20} color="#fff" />
+                </div>
+                <div>
+                  <strong style={{ fontSize: 14 }}>NetTools (Diagnóstico de Rede)</strong>
+                  <div style={{ fontSize: 11.5, color: '#22C55E' }}>IP público, DNS DoH, medidor de velocidade e scan LAN</div>
+                </div>
+              </div>
+              <button type="button" className="yaru-btn" onClick={() => openApp('nettools')}>Abrir</button>
+            </div>
+
+            <div className="yaru-card" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                <div style={{ width: 38, height: 38, borderRadius: 10, background: 'linear-gradient(135deg, #EA580C, #9A3412)', display: 'grid', placeItems: 'center', flexShrink: 0 }}>
+                  <Gamepad2 size={20} color="#fff" />
+                </div>
+                <div>
+                  <strong style={{ fontSize: 14 }}>Jogos Ubuntu Offline</strong>
+                  <div style={{ fontSize: 11.5, color: '#22C55E' }}>2048, Snake, Campo Minado e Jogo da Velha</div>
+                </div>
+              </div>
+              <button type="button" className="yaru-btn" onClick={() => openApp('games')}>Abrir</button>
             </div>
           </>
         )}

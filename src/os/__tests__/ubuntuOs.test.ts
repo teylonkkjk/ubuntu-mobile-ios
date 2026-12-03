@@ -3,7 +3,10 @@ import { evaluateSheetFormula } from '../../apps/DocsApp';
 import { csvToSqlScript } from '../../apps/SqlStudioApp';
 import { APP_STORE_CATALOG, findCatalogApp, normalizeAppUrl } from '../appStoreCatalog';
 import { executeCodeUniversal, runCodeSource, runJavaScript, runPython, runSqlLocal } from '../codeRunner';
+import { runDockerCommand } from '../dockerEngine';
+import { exportFullSystemBackup, restoreFullSystemBackup } from '../fullBackup';
 import { decryptVault, encryptVault, generateStrongPassword } from '../vaultCrypto';
+import { bundleLocalHtml } from '../webBundler';
 import { findLanguageByPath, LANGUAGE_CATALOG } from '../remoteCompiler';
 import { executeShellLine, getAutocompleteSuggestions } from '../shellEngine';
 import { createZipArchive, extractZipArchive, unzipVfsFile, zipVfsPath } from '../zipEngine';
@@ -721,5 +724,56 @@ describe('Vault AES-256, CSV-to-SQL Studio, GNU nano, and REPL shell effects', (
     expect(executeShellLine('tasks', ctx).effects).toContainEqual({ type: 'openApp', appId: 'tasks' });
     expect(executeShellLine('sqlstudio', ctx).effects).toContainEqual({ type: 'openApp', appId: 'sqlstudio' });
     expect(executeShellLine('qr', ctx).effects).toContainEqual({ type: 'openApp', appId: 'converter' });
+  });
+});
+
+describe('Full Backup, Multi-file Web Bundler, Docker, AI, NetTools, and Games', () => {
+  it('bundles relative CSS, JS, and images from VFS into standalone HTML', () => {
+    let vfs = createInitialVfs();
+    vfs = writeFile(vfs, '/home/ubuntu/Projetos/style.css', 'body { color: red; }');
+    vfs = writeFile(vfs, '/home/ubuntu/Projetos/app.js', 'console.log("multi ok");');
+    vfs = writeFile(
+      vfs,
+      '/home/ubuntu/Projetos/multi.html',
+      '<html><head><link rel="stylesheet" href="style.css"></head><body><script src="app.js"></script></body></html>',
+    );
+    const bundled = bundleLocalHtml(vfs, '/home/ubuntu/Projetos/multi.html');
+    expect(bundled).toContain('<style>/* style.css */\nbody { color: red; }</style>');
+    expect(bundled).toContain('<script>/* app.js */\nconsole.log("multi ok");</script>');
+  });
+
+  it('exports and restores full system backup payload', () => {
+    let vfs = createInitialVfs();
+    vfs = writeFile(vfs, '/home/ubuntu/backup_marker.txt', 'sideloadly-safe');
+    const json = exportFullSystemBackup(vfs);
+    const restored = restoreFullSystemBackup(json);
+    expect(readFile(restored.vfs, '/home/ubuntu/backup_marker.txt')).toBe('sideloadly-safe');
+  });
+
+  it('manages Docker containers via runDockerCommand and dispatches AI/NetTools/Games from shell', () => {
+    expect(runDockerCommand(['ps', '-a'])).toContain('ubuntu-nginx');
+    expect(runDockerCommand(['run', '-d', '--name', 'web', '-p', '3000:80', 'node:22'])).toContain('iniciado');
+    expect(runDockerCommand(['stop', 'web'])).toContain('parado');
+    expect(runDockerCommand(['logs', 'web'])).toContain('Container stopped');
+    expect(runDockerCommand(['rm', 'web'])).toContain('removido');
+
+    const vfs = createInitialVfs();
+    const ctx = {
+      vfs,
+      cwd: '/home/ubuntu',
+      userName: 'ubuntu',
+      hostname: 'ubuntu-iphone',
+      history: [],
+      installedExtra: [] as string[],
+      uptimeSec: 120,
+    };
+    expect(executeShellLine('docker ps', ctx).output).toContain('ubuntu-nginx');
+    expect(executeShellLine('ai como listar arquivos', ctx).effects).toContainEqual({
+      type: 'openApp',
+      appId: 'ai',
+      filePath: 'como listar arquivos',
+    });
+    expect(executeShellLine('nettools', ctx).effects).toContainEqual({ type: 'openApp', appId: 'nettools' });
+    expect(executeShellLine('games', ctx).effects).toContainEqual({ type: 'openApp', appId: 'games' });
   });
 });

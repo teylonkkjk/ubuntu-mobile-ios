@@ -14,7 +14,8 @@ import {
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { openUrlNative } from '../os/nativeBrowser';
 import { useUbuntu } from '../os/useUbuntuStore';
-import { findNodes, readFile } from '../os/vfs';
+import { findNodes } from '../os/vfs';
+import { bundleLocalHtml } from '../os/webBundler';
 
 const CHROMIUM_BOOKMARKS_KEY = 'ubuntu_chromium_bookmarks_v1';
 const CHROMIUM_HISTORY_KEY = 'ubuntu_chromium_history_v1';
@@ -208,7 +209,7 @@ export function ChromiumApp({ initialPath }: { initialPath?: string }) {
     showToast(`Favorito adicionado: ${title}`);
   };
 
-  const localHtmlContent = localHtmlPath ? readFile(vfs, localHtmlPath) : null;
+  const localHtmlContent = localHtmlPath ? bundleLocalHtml(vfs, localHtmlPath) || null : null;
 
   return (
     <div style={{ flex: 1, display: 'flex', flexDirection: 'column', minHeight: 0, background: '#0F172A', color: '#F8FAFC' }}>

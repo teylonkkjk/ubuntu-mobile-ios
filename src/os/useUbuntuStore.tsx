@@ -63,6 +63,10 @@ const APP_TITLES: Record<AppId, string> = {
   tasks: 'Tarefas & Agenda',
   sqlstudio: 'SQLite Studio',
   converter: 'QR & Conversor',
+  docker: 'Docker Manager',
+  ai: 'IA Ubuntu',
+  nettools: 'NetTools',
+  games: 'Jogos Ubuntu',
 };
 
 const DEFAULT_SETTINGS: UbuntuSettings = {
@@ -81,6 +85,8 @@ const DEFAULT_SETTINGS: UbuntuSettings = {
   customWallpaperSrc: null,
   showDesktopWidget: true,
   hiddenDesktopApps: [],
+  codeFontSize: 13,
+  hapticsEnabled: true,
 };
 
 interface UbuntuContextValue {
@@ -308,19 +314,28 @@ export function UbuntuProvider({ children }: { children: React.ReactNode }) {
     setSettings((prev) => ({ ...prev, ...next }));
   }, []);
 
+  const triggerHaptic = useCallback(() => {
+    if (settings.hapticsEnabled === false) return;
+    try {
+      navigator.vibrate?.(12);
+    } catch {}
+  }, [settings.hapticsEnabled]);
+
   const setActiveWorkspace = useCallback(
     (ws: WorkspaceId) => {
+      triggerHaptic();
       setActiveWorkspaceState(ws);
       setSplitWindowId(null);
       setOverviewOpen(false);
       const inWs = windows.filter((w) => (w.workspace ?? 1) === ws);
       setActiveWindowId(inWs[inWs.length - 1]?.id ?? null);
     },
-    [windows],
+    [windows, triggerHaptic],
   );
 
   const openApp = useCallback(
     (appId: AppId, filePath?: string) => {
+      triggerHaptic();
       setOverviewOpen(false);
       setDrawerOpen(false);
       setQuickSettingsOpen(false);
@@ -351,7 +366,7 @@ export function UbuntuProvider({ children }: { children: React.ReactNode }) {
         return [...prev, win];
       });
     },
-    [activeWorkspace],
+    [activeWorkspace, triggerHaptic],
   );
 
   const closeWindow = useCallback((id: string) => {

@@ -3,6 +3,8 @@ import {
   BatteryCharging,
   Bell,
   BookOpen,
+  Bot,
+  Box,
   Calculator,
   Calendar,
   Camera,
@@ -18,6 +20,7 @@ import {
   FileCode2,
   Folder,
   FolderPlus,
+  Gamepad2,
   Grid,
   Image as ImageIcon,
   KeyRound,
@@ -28,6 +31,7 @@ import {
   Monitor,
   Moon,
   Music,
+  Network,
   Palette,
   Power,
   QrCode,
@@ -53,18 +57,22 @@ import type { AppId, WorkspaceId } from '../os/types';
 import { useUbuntu, YARU_ACCENTS } from '../os/useUbuntuStore';
 import { findNodes, getVfsStats, ISO_DATA, mkdir, readFile, TRASH_FILES_DIR } from '../os/vfs';
 
+const AiCopilotApp = lazy(() => import('../apps/AiCopilotApp').then((m) => ({ default: m.AiCopilotApp })));
 const CalculatorApp = lazy(() => import('../apps/CalculatorApp').then((m) => ({ default: m.CalculatorApp })));
 const CameraApp = lazy(() => import('../apps/CameraApp').then((m) => ({ default: m.CameraApp })));
 const ChromiumApp = lazy(() => import('../apps/ChromiumApp').then((m) => ({ default: m.ChromiumApp })));
 const ClockApp = lazy(() => import('../apps/ClockApp').then((m) => ({ default: m.ClockApp })));
 const DevToolsApp = lazy(() => import('../apps/DevToolsApp').then((m) => ({ default: m.DevToolsApp })));
+const DockerApp = lazy(() => import('../apps/DockerApp').then((m) => ({ default: m.DockerApp })));
 const DocsApp = lazy(() => import('../apps/DocsApp').then((m) => ({ default: m.DocsApp })));
 const EditorApp = lazy(() => import('../apps/EditorApp').then((m) => ({ default: m.EditorApp })));
 const FilesApp = lazy(() => import('../apps/FilesApp').then((m) => ({ default: m.FilesApp })));
 const GalleryApp = lazy(() => import('../apps/GalleryApp').then((m) => ({ default: m.GalleryApp })));
+const GamesApp = lazy(() => import('../apps/GamesApp').then((m) => ({ default: m.GamesApp })));
 const InstallerApp = lazy(() => import('../apps/InstallerApp').then((m) => ({ default: m.InstallerApp })));
 const MediaPlayerApp = lazy(() => import('../apps/MediaPlayerApp').then((m) => ({ default: m.MediaPlayerApp })));
 const MonitorApp = lazy(() => import('../apps/MonitorApp').then((m) => ({ default: m.MonitorApp })));
+const NetToolsApp = lazy(() => import('../apps/NetToolsApp').then((m) => ({ default: m.NetToolsApp })));
 const NotesApp = lazy(() => import('../apps/NotesApp').then((m) => ({ default: m.NotesApp })));
 const PaintApp = lazy(() => import('../apps/PaintApp').then((m) => ({ default: m.PaintApp })));
 const QrConverterApp = lazy(() => import('../apps/QrConverterApp').then((m) => ({ default: m.QrConverterApp })));
@@ -115,6 +123,10 @@ const APP_CATALOG: {
   { id: 'tasks', label: 'Tarefas', bg: 'linear-gradient(135deg, #F59E0B, #B45309)', icon: ListChecks },
   { id: 'sqlstudio', label: 'SQL Studio', bg: 'linear-gradient(135deg, #0EA5E9, #1E3A8A)', icon: Database },
   { id: 'converter', label: 'QR & Conv', bg: 'linear-gradient(135deg, #EC4899, #831843)', icon: QrCode },
+  { id: 'docker', label: 'Docker', bg: 'linear-gradient(135deg, #0284C7, #075985)', icon: Box },
+  { id: 'ai', label: 'IA Ubuntu', bg: 'linear-gradient(135deg, #8B5CF6, #4C1D95)', icon: Bot },
+  { id: 'nettools', label: 'NetTools', bg: 'linear-gradient(135deg, #059669, #064E3B)', icon: Network },
+  { id: 'games', label: 'Jogos', bg: 'linear-gradient(135deg, #EA580C, #9A3412)', icon: Gamepad2 },
 ];
 
 const DOCK_IDS: AppId[] = ['firefox', 'files', 'terminal', 'editor', 'software'];
@@ -251,6 +263,14 @@ export function DesktopShell() {
         return <SqlStudioApp />;
       case 'converter':
         return <QrConverterApp />;
+      case 'docker':
+        return <DockerApp />;
+      case 'ai':
+        return <AiCopilotApp initialPrompt={filePath} />;
+      case 'nettools':
+        return <NetToolsApp />;
+      case 'games':
+        return <GamesApp />;
       case 'webapp':
         return <WebAppRunner customAppId={filePath} />;
     }

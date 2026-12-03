@@ -12,6 +12,8 @@ import {
   Hand,
   Keyboard,
   Lock,
+  Maximize2,
+  Minimize2,
   Monitor,
   MousePointer,
   Pause,
@@ -25,6 +27,7 @@ import {
   VolumeX,
   Wifi,
   Zap,
+  ZoomIn,
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useUbuntu } from '../os/useUbuntuStore';
@@ -159,6 +162,8 @@ export function RemotePcApp() {
   const [telemetry, setTelemetry] = useState<TelemetryInfo | null>(null);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [pairCode, setPairCode] = useState('');
+  const [screenZoom, setScreenZoom] = useState<1 | 1.5 | 2>(1);
+  const [fullScreen, setFullScreen] = useState(false);
 
   const [mouseAction, setMouseAction] = useState<'click' | 'right' | 'double' | 'move'>('click');
   const [typeText, setTypeText] = useState('');
@@ -467,6 +472,53 @@ export function RemotePcApp() {
                 {m === 'click' ? 'Clique' : m === 'right' ? 'Dir.' : m === 'double' ? 'Duplo' : 'Mover'}
               </button>
             ))}
+
+            <button
+              type="button"
+              className="yaru-btn"
+              style={{ padding: '4px 8px', fontSize: 11 }}
+              onClick={() => setScreenZoom((z) => (z === 1 ? 1.5 : z === 1.5 ? 2 : 1))}
+              title="Zoom na tela"
+            >
+              <ZoomIn size={11} /> {Math.round(screenZoom * 100)}%
+            </button>
+            <button
+              type="button"
+              className="yaru-btn"
+              style={{ padding: '4px 8px', fontSize: 11 }}
+              onClick={() => setFullScreen(true)}
+              title="Abrir em Tela Cheia"
+            >
+              <Maximize2 size={11} /> Cheia
+            </button>
+          </div>
+
+          <div style={{ display: 'flex', gap: 5, alignItems: 'center', overflowX: 'auto', flexShrink: 0 }}>
+            <span style={{ fontSize: 11, color: 'var(--yaru-text-dim)' }}>Rede:</span>
+            <button
+              type="button"
+              className={`yaru-btn ${profile.fps === 2 ? 'primary' : ''}`}
+              style={{ padding: '3px 7px', fontSize: 10.5 }}
+              onClick={() => updateProfile({ fps: 2, quality: 40 })}
+            >
+              4G Econômico
+            </button>
+            <button
+              type="button"
+              className={`yaru-btn ${profile.fps === 3 ? 'primary' : ''}`}
+              style={{ padding: '3px 7px', fontSize: 10.5 }}
+              onClick={() => updateProfile({ fps: 3, quality: 60 })}
+            >
+              Balanceado
+            </button>
+            <button
+              type="button"
+              className={`yaru-btn ${profile.fps >= 5 ? 'primary' : ''}`}
+              style={{ padding: '3px 7px', fontSize: 10.5 }}
+              onClick={() => updateProfile({ fps: 5, quality: 82 })}
+            >
+              Wi-Fi HD
+            </button>
           </div>
 
           <div
@@ -476,9 +528,9 @@ export function RemotePcApp() {
               background: '#09090B',
               borderRadius: 10,
               border: '1px solid var(--yaru-border)',
-              display: 'grid',
-              placeItems: 'center',
-              overflow: 'hidden',
+              display: frameSrc && screenZoom > 1 ? 'block' : 'grid',
+              placeItems: frameSrc && screenZoom > 1 ? undefined : 'center',
+              overflow: 'auto',
             }}
           >
             {frameSrc ? (
@@ -487,7 +539,13 @@ export function RemotePcApp() {
                 src={frameSrc}
                 alt="Tela do Notebook"
                 onClick={handleScreenTap}
-                style={{ width: '100%', height: '100%', objectFit: 'contain', cursor: 'crosshair' }}
+                style={{
+                  width: `${screenZoom * 100}%`,
+                  height: screenZoom === 1 ? '100%' : 'auto',
+                  objectFit: 'contain',
+                  cursor: 'crosshair',
+                  display: 'block',
+                }}
               />
             ) : (
               <div style={{ textAlign: 'center', padding: 16, fontSize: 12.5, color: '#9CA3AF', lineHeight: 1.5 }}>
@@ -523,9 +581,17 @@ export function RemotePcApp() {
               { label: 'Back', payload: { key: 'backspace' } },
               { label: 'Esc', payload: { key: 'esc' } },
               { label: 'Win', payload: { key: 'win' } },
+              { label: 'Win+D', payload: { hotkey: ['win', 'd'] } },
+              { label: 'Win+E', payload: { hotkey: ['win', 'e'] } },
               { label: 'Alt+Tab', payload: { hotkey: ['alt', 'tab'] } },
+              { label: 'Alt+F4', payload: { hotkey: ['alt', 'f4'] } },
+              { label: 'Ctrl+Shift+Esc', payload: { hotkey: ['ctrl', 'shift', 'esc'] } },
               { label: 'Ctrl+C', payload: { hotkey: ['ctrl', 'c'] } },
               { label: 'Ctrl+V', payload: { hotkey: ['ctrl', 'v'] } },
+              { label: 'Print', payload: { key: 'printscreen' } },
+              { label: 'F2', payload: { key: 'f2' } },
+              { label: 'F5', payload: { key: 'f5' } },
+              { label: 'F11', payload: { key: 'f11' } },
             ].map((k) => (
               <button
                 key={k.label}
@@ -790,6 +856,46 @@ export function RemotePcApp() {
               <Play size={13} />
             </button>
           </form>
+        </div>
+      )}
+
+      {fullScreen && (
+        <div
+          style={{
+            position: 'fixed',
+            inset: 0,
+            zIndex: 95,
+            background: '#000',
+            display: 'flex',
+            flexDirection: 'column',
+            paddingTop: 'env(safe-area-inset-top)',
+            paddingBottom: 'env(safe-area-inset-bottom)',
+          }}
+        >
+          <div style={{ display: 'flex', gap: 6, padding: '6px 10px', background: '#111827', alignItems: 'center', overflowX: 'auto' }}>
+            <button type="button" className="yaru-btn primary" style={{ padding: '4px 9px', fontSize: 11.5 }} onClick={() => setFullScreen(false)}>
+              <Minimize2 size={13} /> Sair
+            </button>
+            <button type="button" className="yaru-btn" style={{ padding: '4px 9px', fontSize: 11.5 }} onClick={() => setScreenZoom((z) => (z === 1 ? 1.5 : z === 1.5 ? 2 : 1))}>
+              <ZoomIn size={13} /> {Math.round(screenZoom * 100)}%
+            </button>
+            <button type="button" className={`yaru-btn ${mouseAction === 'click' ? 'primary' : ''}`} style={{ padding: '4px 8px', fontSize: 11 }} onClick={() => setMouseAction('click')}>Esq</button>
+            <button type="button" className={`yaru-btn ${mouseAction === 'right' ? 'primary' : ''}`} style={{ padding: '4px 8px', fontSize: 11 }} onClick={() => setMouseAction('right')}>Dir</button>
+            <button type="button" className={`yaru-btn ${mouseAction === 'double' ? 'primary' : ''}`} style={{ padding: '4px 8px', fontSize: 11 }} onClick={() => setMouseAction('double')}>2x</button>
+          </div>
+          <div style={{ flex: 1, overflow: 'auto', display: screenZoom > 1 ? 'block' : 'grid', placeItems: screenZoom > 1 ? undefined : 'center' }}>
+            {frameSrc ? (
+              <img
+                ref={imgRef}
+                src={frameSrc}
+                alt="Tela Cheia Notebook"
+                onClick={handleScreenTap}
+                style={{ width: `${screenZoom * 100}%`, height: screenZoom === 1 ? '100%' : 'auto', objectFit: 'contain', display: 'block' }}
+              />
+            ) : (
+              <div style={{ color: '#9CA3AF', fontSize: 13 }}>Inicie a tela ao vivo para visualizar aqui.</div>
+            )}
+          </div>
         </div>
       )}
     </div>

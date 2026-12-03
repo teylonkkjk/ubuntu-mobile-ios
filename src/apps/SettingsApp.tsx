@@ -1,13 +1,16 @@
-import { Cpu, Info, Lock, Moon, Palette, RotateCcw, Sun } from 'lucide-react';
-import { useState } from 'react';
+import { Cpu, Download, Info, Lock, Moon, Palette, RotateCcw, Smartphone, Sun, Upload } from 'lucide-react';
+import { useRef, useState } from 'react';
 import { UbuntuEmblem } from '../components/UbuntuEmblem';
+import { exportFullSystemBackup, restoreFullSystemBackup } from '../os/fullBackup';
 import { useUbuntu, YARU_ACCENTS } from '../os/useUbuntuStore';
 import { ISO_DATA } from '../os/vfs';
+import { exportFileToIphone } from './FilesApp';
 
 export function SettingsApp() {
-  const { settings, updateSettings, resetFileSystem, rebootSystem, openApp } = useUbuntu();
+  const { settings, updateSettings, vfs, setVfs, resetFileSystem, rebootSystem, openApp, showToast } = useUbuntu();
   const [pinInput, setPinInput] = useState('');
   const [notice, setNotice] = useState('');
+  const backupFileRef = useRef<HTMLInputElement | null>(null);
 
   return (
     <div style={{ flex: 1, overflowY: 'auto', padding: 12, display: 'flex', flexDirection: 'column', gap: 12 }}>
@@ -229,6 +232,88 @@ export function SettingsApp() {
         >
           Abrir Assistente de Instalação do Ubuntu 26.04
         </button>
+      </div>
+
+      {/* Experiência Touch & Fonte */}
+      <div className="yaru-card" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+        <strong style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 14 }}>
+          <Smartphone size={16} color="var(--yaru-accent)" /> Experiência Touch & Fonte
+        </strong>
+        <div>
+          <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12 }}>
+            <span>Tamanho da fonte (Terminal / Código)</span>
+            <span className="mono">{settings.codeFontSize ?? 13}px</span>
+          </div>
+          <input
+            type="range"
+            min={11}
+            max={18}
+            value={settings.codeFontSize ?? 13}
+            onChange={(e) => updateSettings({ codeFontSize: Number(e.target.value) })}
+            style={{ width: '100%' }}
+          />
+        </div>
+        <button
+          type="button"
+          className={`yaru-btn ${settings.hapticsEnabled !== false ? 'primary' : ''}`}
+          style={{ fontSize: 12 }}
+          onClick={() => updateSettings({ hapticsEnabled: settings.hapticsEnabled === false })}
+        >
+          Feedback Tátil (Vibração): {settings.hapticsEnabled !== false ? 'Ativo' : 'Desativado'}
+        </button>
+      </div>
+
+      {/* Backup Completo Sideloadly */}
+      <div className="yaru-card" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+        <strong style={{ fontSize: 14 }}>Backup Completo do Sistema (Sideloadly)</strong>
+        <div style={{ fontSize: 12, color: 'var(--yaru-text-dim)' }}>
+          Salva todo o /home/ubuntu, apps instalados, favoritos, tarefas e cofre criptografado em 1 arquivo para restaurar após renovar o app no Sideloadly.
+        </div>
+        <input
+          ref={backupFileRef}
+          type="file"
+          accept="application/json,.json"
+          style={{ display: 'none' }}
+          onChange={(e) => {
+            const file = e.target.files?.[0];
+            e.target.value = '';
+            if (!file) return;
+            const reader = new FileReader();
+            reader.onload = () => {
+              try {
+                const res = restoreFullSystemBackup(String(reader.result));
+                setVfs(res.vfs);
+                setNotice(`Backup restaurado (${res.restoredKeys} módulos)! Recarregue ou reinicie para aplicar todas as abas.`);
+                showToast('Backup completo restaurado!');
+              } catch (err) {
+                setNotice(err instanceof Error ? err.message : String(err));
+              }
+            };
+            reader.readAsText(file);
+          }}
+        />
+        <div style={{ display: 'flex', gap: 8 }}>
+          <button
+            type="button"
+            className="yaru-btn primary"
+            style={{ flex: 1, fontSize: 12 }}
+            onClick={() => {
+              const json = exportFullSystemBackup(vfs);
+              void exportFileToIphone('ubuntu-26.04-full-backup.json', json);
+              setNotice('Backup completo exportado para o iPhone!');
+            }}
+          >
+            <Download size={14} /> Exportar Tudo
+          </button>
+          <button
+            type="button"
+            className="yaru-btn"
+            style={{ flex: 1, fontSize: 12 }}
+            onClick={() => backupFileRef.current?.click()}
+          >
+            <Upload size={14} /> Restaurar Tudo
+          </button>
+        </div>
       </div>
 
       {/* Sobre Real da ISO */}

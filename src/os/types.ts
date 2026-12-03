@@ -57,7 +57,11 @@ export type AppId =
   | 'vault'
   | 'tasks'
   | 'sqlstudio'
-  | 'converter';
+  | 'converter'
+  | 'docker'
+  | 'ai'
+  | 'nettools'
+  | 'games';
 
 export type WorkspaceId = 1 | 2 | 3;
 
@@ -102,4 +106,6 @@ export interface UbuntuSettings {
   customWallpaperSrc: string | null;
   showDesktopWidget?: boolean;
   hiddenDesktopApps?: AppId[];
+  codeFontSize?: number;
+  hapticsEnabled?: boolean;
 }

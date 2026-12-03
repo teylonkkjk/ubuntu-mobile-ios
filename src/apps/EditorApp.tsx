@@ -5,6 +5,7 @@ import { findLanguageByPath, LANGUAGE_CATALOG, type LanguageSpec } from '../os/r
 import { executeShellLine } from '../os/shellEngine';
 import { useUbuntu } from '../os/useUbuntuStore';
 import { findNodes, mkdir, normalizePath, readFile, writeFile, type VfsNode } from '../os/vfs';
+import { bundleLocalHtml } from '../os/webBundler';
 
 const QUICK_SYMBOLS = ['    ', '()', '{}', '[]', '=', ':', ';', '"', "'", '#'];
 
@@ -132,7 +133,11 @@ export function EditorApp({ initialPath }: { initialPath?: string }) {
       setVfs(workingVfs);
       setCwd(workingCwd);
       setInstalledExtra(workingExtra);
-      setRunResult(result);
+      if (result.isHtmlPreview) {
+        setRunResult({ ...result, htmlContent: bundleLocalHtml(workingVfs, norm) || result.htmlContent });
+      } else {
+        setRunResult(result);
+      }
     } catch (err) {
       setRunResult({
         output: err instanceof Error ? err.message : String(err),

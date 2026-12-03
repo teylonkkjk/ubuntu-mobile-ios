@@ -30,6 +30,7 @@ import {
 } from './systemServices';
 import { APP_STORE_CATALOG, findCatalogApp, normalizeAppUrl } from './appStoreCatalog';
 import { runJavaScript, runPython, runSqlLocal } from './codeRunner';
+import { runDockerCommand } from './dockerEngine';
 import { runGitCommand } from './gitEngine';
 import { LANGUAGE_CATALOG } from './remoteCompiler';
 import type { AppId, CustomAppCategory } from './types';
@@ -189,12 +190,12 @@ function runSingleCommand(
         'Ubuntu 26.04.1 LTS ("Resolute Raccoon") Mobile — Comandos disponíveis:',
         '  Navegação & Arquivos: pwd, ls [-la], cd, mkdir [-p], touch, cat, head, tail, wc, rm [-r], cp, mv, du [-sh], tree, find, grep, trash',
         '  Permissões & Texto  : sudo, su, chmod, chown, useradd, which, base64 [-d], sort [-r], uniq, rev, sed',
-        '  Sistema & Serviços  : systemctl, journalctl, ufw, crontab, dmesg, htop, neofetch, uname [-a], lsb_release, whoami, id, free, df, ps, env',
+        '  Sistema & Serviços  : systemctl, journalctl, ufw, crontab, dmesg, docker, htop, neofetch, uname [-a], lsb_release, whoami, id, free, df, ps, env',
         '  Pacotes (1829 reais): dpkg -l [filtro], apt search <nome>, apt show <nome>, apt install <nome|code>, apt list',
         '  Instalar Qualquer App: snap find [filtro], snap install <app|url>, snap remove <app>, install-app <Nome> <URL>',
         '  25+ Linguagens      : python3 [arq|--real], node [arq], ts-node, gcc, g++, javac, java, rustc, go, php, ruby, lua, swift, zig, perl, sqlite3, bash, langs',
         '  Git, Web & Arquivos : git (init, clone, status, add, commit, log, diff, branch, checkout), zip, unzip, curl <url>, ssh, nano <arq>',
-        '  Apps & Sistema      : chromium/chrome, docs, gallery, media, paint, postman, remotepc, services, clock, weather, camera, devtools, vault, tasks, sqlstudio, qr, code, nautilus, clear, reboot',
+        '  Apps & Sistema      : chromium/chrome, docs, gallery, media, paint, postman, remotepc, services, clock, weather, camera, devtools, vault, tasks, sqlstudio, qr, ai, nettools, games, code, nautilus, clear, reboot',
       );
       break;
 
@@ -1047,6 +1048,27 @@ function runSingleCommand(
       break;
     }
 
+    case 'docker':
+      outLines.push(runDockerCommand(rest));
+      break;
+
+    case 'ai': {
+      const promptText = rest.join(' ').trim() || undefined;
+      effects.push({ type: 'openApp', appId: 'ai', filePath: promptText });
+      outLines.push('Abrindo IA Ubuntu...');
+      break;
+    }
+
+    case 'nettools':
+      effects.push({ type: 'openApp', appId: 'nettools' });
+      outLines.push('Abrindo NetTools...');
+      break;
+
+    case 'games':
+      effects.push({ type: 'openApp', appId: 'games' });
+      outLines.push('Abrindo Jogos Ubuntu...');
+      break;
+
     case 'sudo': {
       if (rest.length === 0) {
         outLines.push('uso: sudo <comando> (ex: sudo apt install htop, sudo ufw status)');
@@ -1423,7 +1445,7 @@ export function getAutocompleteSuggestions(
       'sqlite3', 'bash', 'langs', 'git', 'zip', 'unzip', 'curl', 'ssh', 'remotepc',
       'firefox', 'chromium', 'chrome', 'brave', 'browser', 'snap', 'install-app', 'nano',
       'docs', 'gallery', 'media', 'paint', 'rest', 'services', 'clock', 'weather', 'camera', 'devtools',
-      'vault', 'tasks', 'sqlstudio', 'qr', 'converter',
+      'vault', 'tasks', 'sqlstudio', 'qr', 'converter', 'docker', 'ai', 'nettools', 'games',
       'code', 'nautilus', 'ubuntu-installer', 'clear', 'help', 'reboot',
     ];
     return builtins.filter((b) => b.startsWith(last));
