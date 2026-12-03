@@ -7,7 +7,7 @@ import React, {
   useRef,
   useState,
 } from 'react';
-import type { AppId, CustomInstalledApp, OpenAppWindow, UbuntuSettings } from './types';
+import type { AppId, CustomInstalledApp, OpenAppWindow, UbuntuSettings, WorkspaceId } from './types';
 import { openUrlNative } from './nativeBrowser';
 import { createInitialVfs, ISO_DATA, type VfsNode } from './vfs';
 import { loadVfsFromIndexedDb, saveVfsToIndexedDb } from './vfsStorage';
@@ -16,6 +16,7 @@ const VFS_KEY = 'ubuntu_mobile_vfs_v1';
 const SETTINGS_KEY = 'ubuntu_mobile_settings_v1';
 const EXTRA_PKGS_KEY = 'ubuntu_mobile_extra_pkgs_v1';
 const CUSTOM_APPS_KEY = 'ubuntu_custom_apps_v1';
+const CLIPBOARD_KEY = 'ubuntu_clipboard_v1';
 
 export type PowerStage = 'grub' | 'booting' | 'locked' | 'desktop';
 export type BootTarget = 'desktop' | 'terminal' | 'installer';
@@ -58,6 +59,10 @@ const APP_TITLES: Record<AppId, string> = {
   camera: 'Câmera & Áudio',
   devtools: 'DevTools Linux',
   webapp: 'Aplicativo Web',
+  vault: 'Cofre de Senhas',
+  tasks: 'Tarefas & Agenda',
+  sqlstudio: 'SQLite Studio',
+  converter: 'QR & Conversor',
 };
 
 const DEFAULT_SETTINGS: UbuntuSettings = {
@@ -74,6 +79,8 @@ const DEFAULT_SETTINGS: UbuntuSettings = {
   isSystemInstalled: false,
   systemLanguage: 'pt-BR',
   customWallpaperSrc: null,
+  showDesktopWidget: true,
+  hiddenDesktopApps: [],
 };
 
 interface UbuntuContextValue {
@@ -120,6 +127,11 @@ interface UbuntuContextValue {
   uninstallCustomApp: (idOrName: string) => void;
   togglePinCustomApp: (id: string) => void;
   launchCustomApp: (app: CustomInstalledApp) => void;
+  activeWorkspace: WorkspaceId;
+  setActiveWorkspace: (ws: WorkspaceId) => void;
+  clipboardHistory: string[];
+  copyToClipboard: (text: string) => void;
+  clearClipboardHistory: () => void;
 }
 
 const UbuntuContext = createContext<UbuntuContextValue | null>(null);
@@ -170,6 +182,17 @@ function loadCustomApps(): CustomInstalledApp[] {
   return [];
 }
 
+function loadClipboard(): string[] {
+  try {
+    const raw = localStorage.getItem(CLIPBOARD_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as string[];
+      if (Array.isArray(parsed)) return parsed.slice(0, 20);
+    }
+  } catch {}
+  return [];
+}
+
 export function UbuntuProvider({ children }: { children: React.ReactNode }) {
   const [settings, setSettings] = useState<UbuntuSettings>(loadSettings);
   const [stage, setStage] = useState<PowerStage>(() =>
@@ -187,6 +210,8 @@ export function UbuntuProvider({ children }: { children: React.ReactNode }) {
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [quickSettingsOpen, setQuickSettingsOpen] = useState(false);
   const [uptimeSec, setUptimeSec] = useState(1);
+  const [activeWorkspace, setActiveWorkspaceState] = useState<WorkspaceId>(1);
+  const [clipboardHistory, setClipboardHistory] = useState<string[]>(loadClipboard);
   const [toast, setToast] = useState<string | null>(null);
   const toastTimerRef = useRef<number | null>(null);
   const vfsHydratedRef = useRef(false);
@@ -255,36 +280,79 @@ export function UbuntuProvider({ children }: { children: React.ReactNode }) {
     } catch {}
   }, [customApps]);
 
+  useEffect(() => {
+    try {
+      localStorage.setItem(CLIPBOARD_KEY, JSON.stringify(clipboardHistory));
+    } catch {}
+  }, [clipboardHistory]);
+
+  const copyToClipboard = useCallback(
+    (text: string) => {
+      const clean = text.trim();
+      if (!clean) return;
+      setClipboardHistory((prev) => [clean, ...prev.filter((x) => x !== clean)].slice(0, 20));
+      try {
+        void navigator.clipboard?.writeText(clean);
+      } catch {}
+      showToast('Copiado para a Área de Transferência');
+    },
+    [showToast],
+  );
+
+  const clearClipboardHistory = useCallback(() => {
+    setClipboardHistory([]);
+    showToast('Histórico do Clipboard limpo');
+  }, [showToast]);
+
   const updateSettings = useCallback((next: Partial<UbuntuSettings>) => {
     setSettings((prev) => ({ ...prev, ...next }));
   }, []);
 
-  const openApp = useCallback((appId: AppId, filePath?: string) => {
-    setOverviewOpen(false);
-    setDrawerOpen(false);
-    setQuickSettingsOpen(false);
+  const setActiveWorkspace = useCallback(
+    (ws: WorkspaceId) => {
+      setActiveWorkspaceState(ws);
+      setSplitWindowId(null);
+      setOverviewOpen(false);
+      const inWs = windows.filter((w) => (w.workspace ?? 1) === ws);
+      setActiveWindowId(inWs[inWs.length - 1]?.id ?? null);
+    },
+    [windows],
+  );
 
-    setWindows((prev) => {
-      const existing = prev.find((w) => w.appId === appId);
-      if (existing) {
-        const updated = filePath
-          ? prev.map((w) => (w.id === existing.id ? { ...w, filePath } : w))
-          : prev;
-        setActiveWindowId(existing.id);
-        return updated;
-      }
-      const id = `win_${appId}_${Date.now().toString(36)}`;
-      const win: OpenAppWindow = {
-        id,
-        appId,
-        title: APP_TITLES[appId],
-        openedAt: Date.now(),
-        filePath,
-      };
-      setActiveWindowId(id);
-      return [...prev, win];
-    });
-  }, []);
+  const openApp = useCallback(
+    (appId: AppId, filePath?: string) => {
+      setOverviewOpen(false);
+      setDrawerOpen(false);
+      setQuickSettingsOpen(false);
+
+      setWindows((prev) => {
+        const existing = prev.find(
+          (w) => w.appId === appId && (appId !== 'webapp' || w.filePath === filePath),
+        );
+        if (existing) {
+          const updated = prev.map((w) =>
+            w.id === existing.id
+              ? { ...w, filePath: filePath ?? w.filePath, workspace: activeWorkspace }
+              : w,
+          );
+          setActiveWindowId(existing.id);
+          return updated;
+        }
+        const id = `win_${appId}_${Date.now().toString(36)}`;
+        const win: OpenAppWindow = {
+          id,
+          appId,
+          title: APP_TITLES[appId],
+          openedAt: Date.now(),
+          filePath,
+          workspace: activeWorkspace,
+        };
+        setActiveWindowId(id);
+        return [...prev, win];
+      });
+    },
+    [activeWorkspace],
+  );
 
   const closeWindow = useCallback((id: string) => {
     setWindows((prev) => {
@@ -298,17 +366,26 @@ export function UbuntuProvider({ children }: { children: React.ReactNode }) {
   const toggleSplitView = useCallback(() => {
     setSplitWindowId((cur) => {
       if (cur) return null;
-      const other = [...windows].reverse().find((w) => w.id !== activeWindowId);
+      const other = [...windows]
+        .reverse()
+        .find((w) => w.id !== activeWindowId && (w.workspace ?? 1) === activeWorkspace);
       return other ? other.id : null;
     });
-  }, [windows, activeWindowId]);
+  }, [windows, activeWindowId, activeWorkspace]);
 
-  const focusWindow = useCallback((id: string) => {
-    setActiveWindowId(id);
-    setOverviewOpen(false);
-    setDrawerOpen(false);
-    setQuickSettingsOpen(false);
-  }, []);
+  const focusWindow = useCallback(
+    (id: string) => {
+      const target = windows.find((w) => w.id === id);
+      if (target && (target.workspace ?? 1) !== activeWorkspace) {
+        setActiveWorkspaceState(target.workspace ?? 1);
+      }
+      setActiveWindowId(id);
+      setOverviewOpen(false);
+      setDrawerOpen(false);
+      setQuickSettingsOpen(false);
+    },
+    [windows, activeWorkspace],
+  );
 
   const minimizeAll = useCallback(() => {
     setActiveWindowId(null);
@@ -464,6 +541,11 @@ export function UbuntuProvider({ children }: { children: React.ReactNode }) {
       uninstallCustomApp,
       togglePinCustomApp,
       launchCustomApp,
+      activeWorkspace,
+      setActiveWorkspace,
+      clipboardHistory,
+      copyToClipboard,
+      clearClipboardHistory,
     }),
     [
       stage,
@@ -498,6 +580,11 @@ export function UbuntuProvider({ children }: { children: React.ReactNode }) {
       uninstallCustomApp,
       togglePinCustomApp,
       launchCustomApp,
+      activeWorkspace,
+      setActiveWorkspace,
+      clipboardHistory,
+      copyToClipboard,
+      clearClipboardHistory,
     ],
   );
 

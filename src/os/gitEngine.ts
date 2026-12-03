@@ -554,3 +554,87 @@ export async function runCurlHttp(rawUrl: string): Promise<string> {
     return `curl: erro ao acessar ${url}: ${err instanceof Error ? err.message : String(err)}`;
   }
 }
+
+function utf8ToBase64(text: string): string {
+  const bytes = new TextEncoder().encode(text);
+  let bin = '';
+  for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+  return btoa(bin);
+}
+
+export async function pushFileToGitHub(opts: {
+  repo: string;
+  branch: string;
+  filePathInRepo: string;
+  content: string;
+  message: string;
+  token: string;
+}): Promise<{ ok: boolean; message: string }> {
+  const cleanRepo = opts.repo.trim().replace(/^https?:\/\/github\.com\//i, '').replace(/\.git$/i, '').replace(/^\/+|\/+$/g, '');
+  const cleanFile = opts.filePathInRepo.trim().replace(/^\/+/, '');
+  const branch = opts.branch.trim() || 'main';
+  const token = opts.token.trim();
+
+  if (!cleanRepo.includes('/') || !cleanFile || !token) {
+    return { ok: false, message: 'Informe repositório (usuario/repo), caminho do arquivo e Token (PAT).' };
+  }
+
+  const apiUrl = `https://api.github.com/repos/${cleanRepo}/contents/${cleanFile}`;
+  const headers: Record<string, string> = {
+    Authorization: `Bearer ${token}`,
+    Accept: 'application/vnd.github+json',
+    'Content-Type': 'application/json',
+    'User-Agent': 'Ubuntu-26.04-Mobile-iOS',
+  };
+
+  try {
+    let existingSha: string | undefined;
+    if (Capacitor.isNativePlatform()) {
+      const check = await CapacitorHttp.get({ url: `${apiUrl}?ref=${encodeURIComponent(branch)}`, headers, connectTimeout: 8000, readTimeout: 15000 });
+      if (check.status === 200 && check.data && typeof check.data === 'object' && 'sha' in check.data) {
+        existingSha = String((check.data as { sha: string }).sha);
+      }
+      const putRes = await CapacitorHttp.request({
+        method: 'PUT',
+        url: apiUrl,
+        headers,
+        data: {
+          message: opts.message.trim() || `Update ${cleanFile} via Ubuntu Mobile`,
+          content: utf8ToBase64(opts.content),
+          branch,
+          ...(existingSha ? { sha: existingSha } : {}),
+        },
+        connectTimeout: 8000,
+        readTimeout: 20000,
+      });
+      if (putRes.status >= 200 && putRes.status < 300) {
+        return { ok: true, message: `Push concluído em ${cleanRepo}@${branch}:${cleanFile}` };
+      }
+      const errText = typeof putRes.data === 'string' ? putRes.data : JSON.stringify(putRes.data);
+      return { ok: false, message: `GitHub HTTP ${putRes.status}: ${errText.slice(0, 180)}` };
+    }
+
+    const check = await fetch(`${apiUrl}?ref=${encodeURIComponent(branch)}`, { headers });
+    if (check.ok) {
+      const data = (await check.json()) as { sha?: string };
+      existingSha = data.sha;
+    }
+    const put = await fetch(apiUrl, {
+      method: 'PUT',
+      headers,
+      body: JSON.stringify({
+        message: opts.message.trim() || `Update ${cleanFile} via Ubuntu Mobile`,
+        content: utf8ToBase64(opts.content),
+        branch,
+        ...(existingSha ? { sha: existingSha } : {}),
+      }),
+    });
+    if (put.ok) {
+      return { ok: true, message: `Push concluído em ${cleanRepo}@${branch}:${cleanFile}` };
+    }
+    const errText = await put.text();
+    return { ok: false, message: `GitHub HTTP ${put.status}: ${errText.slice(0, 180)}` };
+  } catch (err) {
+    return { ok: false, message: `Erro ao enviar ao GitHub: ${err instanceof Error ? err.message : String(err)}` };
+  }
+}

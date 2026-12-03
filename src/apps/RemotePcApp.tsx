@@ -1,8 +1,15 @@
 import { Capacitor, CapacitorHttp } from '@capacitor/core';
 import {
   Activity,
+  ArrowUp,
   Battery,
+  Clipboard,
   Cpu,
+  Download,
+  FileText,
+  Folder,
+  FolderOpen,
+  Hand,
   Keyboard,
   Lock,
   Monitor,
@@ -13,12 +20,15 @@ import {
   RefreshCw,
   RotateCcw,
   Terminal,
+  Upload,
   Volume2,
   VolumeX,
   Wifi,
   Zap,
 } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { useUbuntu } from '../os/useUbuntuStore';
+import { findNodes, mkdir, readFile, writeFile } from '../os/vfs';
 
 const REMOTE_PC_KEY = 'ubuntu_remote_pc_v1';
 
@@ -60,6 +70,12 @@ interface TelemetryInfo {
   screenH: number;
 }
 
+interface RemoteFileItem {
+  name: string;
+  isDir: boolean;
+  size: number;
+}
+
 async function agentRequest(
   baseUrl: string,
   path: string,
@@ -81,7 +97,7 @@ async function agentRequest(
       headers,
       data,
       connectTimeout: 5000,
-      readTimeout: 15000,
+      readTimeout: 20000,
     });
     let parsed = res.data;
     if (typeof parsed === 'string') {
@@ -105,13 +121,44 @@ async function agentRequest(
   return { ok: res.ok, status: res.status, data: parsed };
 }
 
+function base64ToTextOrDataUrl(name: string, b64: string): string {
+  const bin = atob(b64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  const lower = name.toLowerCase();
+  if (/\.(png|jpe?g|webp|gif|pdf|mp3|wav|mp4)$/i.test(lower)) {
+    const mime = lower.endsWith('.png')
+      ? 'image/png'
+      : lower.endsWith('.pdf')
+        ? 'application/pdf'
+        : /\.(jpe?g)$/i.test(lower)
+          ? 'image/jpeg'
+          : 'application/octet-stream';
+    return `data:${mime};base64,${b64}`;
+  }
+  return new TextDecoder().decode(bytes);
+}
+
+function contentToBase64(raw: string): string {
+  if (raw.startsWith('data:')) {
+    const idx = raw.indexOf(',');
+    if (idx >= 0) return raw.slice(idx + 1);
+  }
+  const bytes = new TextEncoder().encode(raw);
+  let bin = '';
+  for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+  return btoa(bin);
+}
+
 export function RemotePcApp() {
+  const { vfs, setVfs, showToast, copyToClipboard } = useUbuntu();
   const [profile, setProfile] = useState<RemotePcProfile>(loadProfile);
-  const [tab, setTab] = useState<'screen' | 'power' | 'wol' | 'shell'>('screen');
+  const [tab, setTab] = useState<'screen' | 'trackpad' | 'files' | 'power' | 'wol' | 'shell'>('screen');
   const [streaming, setStreaming] = useState(false);
   const [frameSrc, setFrameSrc] = useState<string | null>(null);
   const [telemetry, setTelemetry] = useState<TelemetryInfo | null>(null);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
+  const [pairCode, setPairCode] = useState('');
 
   const [mouseAction, setMouseAction] = useState<'click' | 'right' | 'double' | 'move'>('click');
   const [typeText, setTypeText] = useState('');
@@ -119,8 +166,22 @@ export function RemotePcApp() {
   const [psLogs, setPsLogs] = useState<string[]>([]);
   const [runningPs, setRunningPs] = useState(false);
 
+  // Trackpad & Clipboard
+  const [clipText, setClipText] = useState('');
+  const lastTouchRef = useRef<{ x: number; y: number; sentAt: number } | null>(null);
+
+  // Arquivos PC <-> iPhone
+  const [pcPath, setPcPath] = useState('');
+  const [pcParent, setPcParent] = useState('');
+  const [pcItems, setPcItems] = useState<RemoteFileItem[]>([]);
+  const [localUploadPath, setLocalUploadPath] = useState('');
+
   const imgRef = useRef<HTMLImageElement | null>(null);
   const fetchingFrameRef = useRef(false);
+
+  const localFiles = useMemo(() => {
+    return findNodes(vfs, '/home/ubuntu').filter((p) => readFile(vfs, p) !== null);
+  }, [vfs]);
 
   useEffect(() => {
     try {
@@ -130,6 +191,19 @@ export function RemotePcApp() {
 
   const updateProfile = (patch: Partial<RemotePcProfile>) => {
     setProfile((p) => ({ ...p, ...patch }));
+  };
+
+  const applyPairCode = () => {
+    const parts = pairCode.trim().split('|');
+    if (parts.length >= 2) {
+      updateProfile({
+        serverUrl: parts[0].trim(),
+        pin: parts[1].trim(),
+        ...(parts[2] ? { macAddress: parts[2].trim() } : {}),
+      });
+      setPairCode('');
+      setStatusMsg('Código de pareamento aplicado! Toque no ícone Wi-Fi para testar.');
+    }
   };
 
   const testPing = async () => {
@@ -154,30 +228,20 @@ export function RemotePcApp() {
   useEffect(() => {
     if (!streaming) return;
     let cancelled = false;
-
     const pullFrame = async () => {
       if (cancelled || fetchingFrameRef.current) return;
       fetchingFrameRef.current = true;
       try {
-        const res = await agentRequest(
-          profile.serverUrl,
-          `/api/screen?format=b64&q=${profile.quality}&w=960`,
-          'GET',
-          profile.pin,
-        );
+        const res = await agentRequest(profile.serverUrl, `/api/screen?format=b64&q=${profile.quality}&w=960`, 'GET', profile.pin);
         if (!cancelled && res.ok && res.data && typeof res.data === 'object') {
           const payload = res.data as { image?: string };
-          if (payload.image) {
-            setFrameSrc(`data:image/jpeg;base64,${payload.image}`);
-          }
+          if (payload.image) setFrameSrc(`data:image/jpeg;base64,${payload.image}`);
         }
       } catch {
-        // mantém tentando enquanto streaming ativo
       } finally {
         fetchingFrameRef.current = false;
       }
     };
-
     void pullFrame();
     const interval = window.setInterval(pullFrame, Math.max(200, Math.round(1000 / profile.fps)));
     return () => {
@@ -193,20 +257,13 @@ export function RemotePcApp() {
     const xRatio = Math.min(1, Math.max(0, (e.clientX - rect.left) / rect.width));
     const yRatio = Math.min(1, Math.max(0, (e.clientY - rect.top) / rect.height));
     try {
-      await agentRequest(profile.serverUrl, '/api/mouse', 'POST', profile.pin, {
-        xRatio,
-        yRatio,
-        action: mouseAction,
-      });
+      await agentRequest(profile.serverUrl, '/api/mouse', 'POST', profile.pin, { xRatio, yRatio, action: mouseAction });
     } catch {}
   };
 
-  const sendScroll = async (scrollDelta: number) => {
+  const sendMouseDirect = async (payload: Record<string, unknown>) => {
     try {
-      await agentRequest(profile.serverUrl, '/api/mouse', 'POST', profile.pin, {
-        action: 'scroll',
-        scrollDelta,
-      });
+      await agentRequest(profile.serverUrl, '/api/mouse', 'POST', profile.pin, payload);
     } catch {}
   };
 
@@ -235,9 +292,7 @@ export function RemotePcApp() {
     }
     setStatusMsg(`Enviando Magic Packet (Wake-on-LAN) para ${profile.macAddress}...`);
     try {
-      const res = await agentRequest(targetEndpoint, '/api/wol', 'POST', profile.pin, {
-        mac: profile.macAddress.trim(),
-      });
+      const res = await agentRequest(targetEndpoint, '/api/wol', 'POST', profile.pin, { mac: profile.macAddress.trim() });
       const body = res.data as { message?: string };
       setStatusMsg(body?.message || 'Magic Packet WoL enviado!');
     } catch (err) {
@@ -257,19 +312,72 @@ export function RemotePcApp() {
       const out = [body.stdout, body.stderr ? `[stderr]\n${body.stderr}` : ''].filter(Boolean).join('\n');
       setPsLogs((prev) => [...prev, `PS> ${cmd}`, out || `(exit ${body.exitCode ?? 0})`]);
     } catch (err) {
-      setPsLogs((prev) => [
-        ...prev,
-        `PS> ${cmd}`,
-        `Erro: ${err instanceof Error ? err.message : String(err)}`,
-      ]);
+      setPsLogs((prev) => [...prev, `PS> ${cmd}`, `Erro: ${err instanceof Error ? err.message : String(err)}`]);
     } finally {
       setRunningPs(false);
     }
   };
 
+  const fetchPcFiles = async (dirPath = pcPath) => {
+    try {
+      const qs = dirPath ? `?path=${encodeURIComponent(dirPath)}` : '';
+      const res = await agentRequest(profile.serverUrl, `/api/files${qs}`, 'GET', profile.pin);
+      if (!res.ok) {
+        setStatusMsg('Falha ao listar arquivos do notebook.');
+        return;
+      }
+      const data = res.data as { path: string; parent: string; items: RemoteFileItem[] };
+      setPcPath(data.path);
+      setPcParent(data.parent);
+      setPcItems(data.items || []);
+    } catch (err) {
+      setStatusMsg(`Erro ao listar PC: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  };
+
+  const downloadPcFileToUbuntu = async (fileName: string) => {
+    const sep = pcPath.includes('\\') ? '\\' : '/';
+    const full = pcPath.endsWith(sep) ? `${pcPath}${fileName}` : `${pcPath}${sep}${fileName}`;
+    setStatusMsg(`Baixando ${fileName} para /home/ubuntu/Downloads...`);
+    try {
+      const res = await agentRequest(profile.serverUrl, `/api/files/download?path=${encodeURIComponent(full)}`, 'GET', profile.pin);
+      if (!res.ok) {
+        setStatusMsg('Erro ao baixar arquivo do PC.');
+        return;
+      }
+      const payload = res.data as { name: string; contentBase64: string };
+      const content = base64ToTextOrDataUrl(payload.name, payload.contentBase64);
+      const dest = `/home/ubuntu/Downloads/${payload.name}`;
+      setVfs((prev) => writeFile(mkdir(prev, '/home/ubuntu/Downloads', true), dest, content, false));
+      setStatusMsg(`Salvo em ${dest}`);
+      showToast(`Arquivo do PC salvo em Downloads/${payload.name}`);
+    } catch (err) {
+      setStatusMsg(`Erro ao baixar: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  };
+
+  const uploadUbuntuFileToPc = async () => {
+    const srcPath = localUploadPath || localFiles[0];
+    if (!srcPath) return;
+    const raw = readFile(vfs, srcPath);
+    if (raw === null) return;
+    const filename = srcPath.split('/').pop() || 'arquivo.txt';
+    setStatusMsg(`Enviando ${filename} para o notebook...`);
+    try {
+      const res = await agentRequest(profile.serverUrl, '/api/files/upload', 'POST', profile.pin, {
+        filename,
+        contentBase64: contentToBase64(raw),
+      });
+      const body = res.data as { savedPath?: string };
+      setStatusMsg(`Enviado para ${body.savedPath || 'Desktop\\Recebidos-iPhone'}`);
+      showToast(`Enviado ${filename} ao notebook!`);
+    } catch (err) {
+      setStatusMsg(`Erro ao enviar: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  };
+
   return (
     <div style={{ flex: 1, display: 'flex', flexDirection: 'column', minHeight: 0, padding: 10, gap: 8 }}>
-      {/* Config rápida conexão */}
       <div className="yaru-card" style={{ display: 'flex', flexDirection: 'column', gap: 6, padding: 8 }}>
         <div style={{ display: 'flex', gap: 6 }}>
           <input
@@ -293,15 +401,28 @@ export function RemotePcApp() {
           </button>
         </div>
 
-        {statusMsg && (
-          <div style={{ fontSize: 11.5, color: '#93C5FD' }}>{statusMsg}</div>
-        )}
+        <div style={{ display: 'flex', gap: 6 }}>
+          <input
+            className="yaru-input mono"
+            value={pairCode}
+            onChange={(e) => setPairCode(e.target.value)}
+            placeholder="Colar código pareamento (url|pin|mac)..."
+            autoCapitalize="off"
+            style={{ flex: 1, fontSize: 16, padding: '5px 8px' }}
+          />
+          <button type="button" className="yaru-btn" style={{ padding: '5px 9px', fontSize: 11.5 }} onClick={applyPairCode}>
+            Parear
+          </button>
+        </div>
+
+        {statusMsg && <div style={{ fontSize: 11.5, color: '#93C5FD' }}>{statusMsg}</div>}
       </div>
 
-      {/* Abas */}
       <div style={{ display: 'flex', gap: 5, overflowX: 'auto', flexShrink: 0 }}>
         {[
-          { id: 'screen' as const, label: 'Tela & Mouse', icon: Monitor },
+          { id: 'screen' as const, label: 'Tela', icon: Monitor },
+          { id: 'trackpad' as const, label: 'Trackpad', icon: Hand },
+          { id: 'files' as const, label: 'Arquivos PC', icon: FolderOpen },
           { id: 'power' as const, label: 'Energia', icon: Power },
           { id: 'wol' as const, label: 'Ligar PC', icon: Zap },
           { id: 'shell' as const, label: 'PowerShell', icon: Terminal },
@@ -311,7 +432,10 @@ export function RemotePcApp() {
             type="button"
             className={`yaru-btn ${tab === t.id ? 'primary' : ''}`}
             style={{ padding: '5px 9px', fontSize: 11.5, flexShrink: 0 }}
-            onClick={() => setTab(t.id)}
+            onClick={() => {
+              setTab(t.id);
+              if (t.id === 'files' && pcItems.length === 0) void fetchPcFiles('');
+            }}
           >
             <t.icon size={13} /> {t.label}
           </button>
@@ -343,13 +467,6 @@ export function RemotePcApp() {
                 {m === 'click' ? 'Clique' : m === 'right' ? 'Dir.' : m === 'double' ? 'Duplo' : 'Mover'}
               </button>
             ))}
-
-            <button type="button" className="yaru-btn" style={{ padding: '4px 8px', fontSize: 11 }} onClick={() => void sendScroll(320)}>
-              Scroll ↑
-            </button>
-            <button type="button" className="yaru-btn" style={{ padding: '4px 8px', fontSize: 11 }} onClick={() => void sendScroll(-320)}>
-              Scroll ↓
-            </button>
           </div>
 
           <div
@@ -374,13 +491,11 @@ export function RemotePcApp() {
               />
             ) : (
               <div style={{ textAlign: 'center', padding: 16, fontSize: 12.5, color: '#9CA3AF', lineHeight: 1.5 }}>
-                Abra <strong>Iniciar-Controle-Notebook.bat</strong> no seu notebook, digite o IP/PIN acima e toque em{' '}
-                <strong>Iniciar Tela ao Vivo</strong>.
+                Abra <strong>Iniciar-Controle-Notebook.bat</strong> no notebook, cole o código ou IP/PIN e toque em <strong>Iniciar Tela ao Vivo</strong>.
               </div>
             )}
           </div>
 
-          {/* Teclado remoto */}
           <form
             onSubmit={(e) => {
               e.preventDefault();
@@ -421,6 +536,146 @@ export function RemotePcApp() {
               >
                 {k.label}
               </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {tab === 'trackpad' && (
+        <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 8, minHeight: 0 }}>
+          <div
+            onTouchStart={(e) => {
+              const t = e.touches[0];
+              lastTouchRef.current = { x: t.clientX, y: t.clientY, sentAt: Date.now() };
+            }}
+            onTouchMove={(e) => {
+              const t = e.touches[0];
+              const prev = lastTouchRef.current;
+              if (!prev) return;
+              const now = Date.now();
+              if (now - prev.sentAt < 45) return;
+              const dx = Math.round((t.clientX - prev.x) * 2.2);
+              const dy = Math.round((t.clientY - prev.y) * 2.2);
+              lastTouchRef.current = { x: t.clientX, y: t.clientY, sentAt: now };
+              if (dx !== 0 || dy !== 0) void sendMouseDirect({ action: 'move_rel', dx, dy });
+            }}
+            style={{
+              flex: 1,
+              minHeight: 170,
+              borderRadius: 14,
+              background: 'linear-gradient(135deg, #1E293B, #0F172A)',
+              border: '1px solid #334155',
+              display: 'grid',
+              placeItems: 'center',
+              color: '#94A3B8',
+              fontSize: 13,
+              textAlign: 'center',
+              touchAction: 'none',
+            }}
+          >
+            Arraste o dedo aqui para mover o cursor no Windows
+          </div>
+
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 6 }}>
+            <button type="button" className="yaru-btn primary" onClick={() => void sendMouseDirect({ action: 'click_current' })}>Esq.</button>
+            <button type="button" className="yaru-btn" onClick={() => void sendMouseDirect({ action: 'double_current' })}>Duplo</button>
+            <button type="button" className="yaru-btn" onClick={() => void sendMouseDirect({ action: 'right_current' })}>Dir.</button>
+            <div style={{ display: 'flex', gap: 4 }}>
+              <button type="button" className="yaru-btn" style={{ flex: 1, padding: '6px 4px' }} onClick={() => void sendMouseDirect({ action: 'scroll', scrollDelta: 280 })}>↑</button>
+              <button type="button" className="yaru-btn" style={{ flex: 1, padding: '6px 4px' }} onClick={() => void sendMouseDirect({ action: 'scroll', scrollDelta: -280 })}>↓</button>
+            </div>
+          </div>
+
+          <div className="yaru-card" style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+            <strong style={{ fontSize: 12.5, display: 'flex', alignItems: 'center', gap: 5 }}>
+              <Clipboard size={13} /> Clipboard Sincronizado (PC ↔ iPhone)
+            </strong>
+            <div style={{ display: 'flex', gap: 6 }}>
+              <input
+                className="yaru-input"
+                style={{ flex: 1, fontSize: 16 }}
+                placeholder="Texto para copiar/colar no PC..."
+                value={clipText}
+                onChange={(e) => setClipText(e.target.value)}
+              />
+              <button
+                type="button"
+                className="yaru-btn"
+                onClick={async () => {
+                  const res = await agentRequest(profile.serverUrl, '/api/clipboard', 'GET', profile.pin);
+                  const txt = (res.data as { text?: string })?.text || '';
+                  setClipText(txt);
+                  if (txt) copyToClipboard(txt);
+                }}
+              >
+                Puxar
+              </button>
+              <button
+                type="button"
+                className="yaru-btn primary"
+                onClick={async () => {
+                  await agentRequest(profile.serverUrl, '/api/clipboard', 'POST', profile.pin, { text: clipText });
+                  showToast('Enviado para o Ctrl+C do PC!');
+                }}
+              >
+                Enviar
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {tab === 'files' && (
+        <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 8, minHeight: 0 }}>
+          <div className="yaru-card" style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+            <select
+              className="yaru-input"
+              style={{ flex: 1, fontSize: 16 }}
+              value={localUploadPath || localFiles[0] || ''}
+              onChange={(e) => setLocalUploadPath(e.target.value)}
+            >
+              {localFiles.map((fp) => (
+                <option key={fp} value={fp}>{fp.replace('/home/ubuntu/', '~/')}</option>
+              ))}
+            </select>
+            <button type="button" className="yaru-btn primary" onClick={() => void uploadUbuntuFileToPc()}>
+              <Upload size={13} /> Enviar ao PC
+            </button>
+          </div>
+
+          <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+            <button type="button" className="yaru-btn" style={{ padding: '5px 8px' }} onClick={() => void fetchPcFiles(pcParent)}>
+              <ArrowUp size={13} />
+            </button>
+            <div className="mono" style={{ flex: 1, fontSize: 11.5, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+              {pcPath || 'Desktop do Notebook'}
+            </div>
+            <button type="button" className="yaru-btn" style={{ padding: '5px 8px' }} onClick={() => void fetchPcFiles(pcPath)}>
+              <RefreshCw size={13} />
+            </button>
+          </div>
+
+          <div style={{ flex: 1, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 5 }}>
+            {pcItems.map((it) => (
+              <div key={it.name} className="yaru-card" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '7px 10px' }}>
+                <div
+                  style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0, flex: 1, cursor: it.isDir ? 'pointer' : 'default' }}
+                  onClick={() => {
+                    if (!it.isDir) return;
+                    const sep = pcPath.includes('\\') ? '\\' : '/';
+                    const next = pcPath.endsWith(sep) ? `${pcPath}${it.name}` : `${pcPath}${sep}${it.name}`;
+                    void fetchPcFiles(next);
+                  }}
+                >
+                  {it.isDir ? <Folder size={16} color="#F59E0B" /> : <FileText size={16} color="#38BDF8" />}
+                  <span style={{ fontSize: 12.5, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{it.name}</span>
+                </div>
+                {!it.isDir && (
+                  <button type="button" className="yaru-btn primary" style={{ padding: '4px 8px', fontSize: 11 }} onClick={() => void downloadPcFileToUbuntu(it.name)}>
+                    <Download size={12} /> Baixar
+                  </button>
+                )}
+              </div>
             ))}
           </div>
         </div>
@@ -501,13 +756,10 @@ export function RemotePcApp() {
           <div className="yaru-card" style={{ fontSize: 12, lineHeight: 1.5, color: 'var(--yaru-text-dim)' }}>
             <strong style={{ color: 'var(--yaru-text)' }}>Como ligar um notebook desligado de qualquer lugar do mundo:</strong>
             <div>
-              <strong>1) Via Wake-on-LAN (cabo Ethernet):</strong> Ative <em>Wake on LAN</em> na BIOS do notebook, deixe-o no cabo de rede e use um dispositivo ligado na rede (roteador OpenWrt/Raspberry Pi/outro PC) como Relay.
+              <strong>1) Acesso 4G/5G com 1 clique:</strong> Clique em <strong>Ativar Acesso 4G/5G (Cloudflare Tunnel)</strong> no app do notebook e cole o código de pareamento aqui!
             </div>
             <div style={{ marginTop: 6 }}>
-              <strong>2) Truque 100% confiável no Wi-Fi (Tomada Inteligente):</strong> Ative na BIOS a opção <em>"Restore on AC Power Loss -&gt; Power On"</em> (ou <em>Wake on AC</em>), conecte o carregador em uma <strong>Tomada Inteligente Wi-Fi</strong> (Tuya/Alexa) e coloque <code>Iniciar-Controle-Notebook.bat</code> na inicialização do Windows. Ao ligar a tomada pelo celular fora de casa, o notebook liga sozinho e já conecta!
-            </div>
-            <div style={{ marginTop: 6 }}>
-              <strong>3) Acesso remoto fora de casa (4G/5G):</strong> Instale o <strong>Tailscale</strong> no notebook e no iPhone e coloque o IP Tailscale do notebook (ex: <code>http://100.x.x.x:8765</code>) aqui em cima.
+              <strong>2) Truque 100% confiável no Wi-Fi (Tomada Inteligente):</strong> Ative na BIOS <em>"Restore on AC Power Loss -&gt; Power On"</em>, ligue o carregador numa <strong>Tomada Inteligente Wi-Fi</strong> e coloque <code>Iniciar-Controle-Notebook.bat</code> na inicialização do Windows.
             </div>
           </div>
         </div>

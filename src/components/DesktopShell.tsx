@@ -6,18 +6,23 @@ import {
   Calculator,
   Calendar,
   Camera,
+  Clipboard,
   Clock,
   CloudSun,
   Code2,
   Columns2,
   Compass,
+  Database,
   Download,
+  EyeOff,
   FileCode2,
   Folder,
   FolderPlus,
   Grid,
   Image as ImageIcon,
+  KeyRound,
   LayoutGrid,
+  ListChecks,
   Lock,
   Minus,
   Monitor,
@@ -25,6 +30,7 @@ import {
   Music,
   Palette,
   Power,
+  QrCode,
   RotateCcw,
   Send,
   Server,
@@ -41,34 +47,40 @@ import {
   X,
   type LucideProps,
 } from 'lucide-react';
-import { type FC, useEffect, useState } from 'react';
-import { CalculatorApp } from '../apps/CalculatorApp';
-import { CameraApp } from '../apps/CameraApp';
-import { ChromiumApp } from '../apps/ChromiumApp';
-import { ClockApp } from '../apps/ClockApp';
-import { DevToolsApp } from '../apps/DevToolsApp';
-import { DocsApp } from '../apps/DocsApp';
-import { EditorApp } from '../apps/EditorApp';
-import { FilesApp } from '../apps/FilesApp';
-import { GalleryApp } from '../apps/GalleryApp';
-import { InstallerApp } from '../apps/InstallerApp';
-import { MediaPlayerApp } from '../apps/MediaPlayerApp';
-import { MonitorApp } from '../apps/MonitorApp';
-import { NotesApp } from '../apps/NotesApp';
-import { PaintApp } from '../apps/PaintApp';
-import { RemotePcApp } from '../apps/RemotePcApp';
-import { RestClientApp } from '../apps/RestClientApp';
-import { SettingsApp } from '../apps/SettingsApp';
-import { SoftwareApp } from '../apps/SoftwareApp';
-import { SshApp } from '../apps/SshApp';
-import { SystemdApp } from '../apps/SystemdApp';
-import { TerminalApp } from '../apps/TerminalApp';
-import { VSCodeApp } from '../apps/VSCodeApp';
-import { WeatherApp } from '../apps/WeatherApp';
-import { WebAppRunner } from '../apps/WebAppRunner';
-import type { AppId } from '../os/types';
+import { type FC, lazy, Suspense, useEffect, useState } from 'react';
+import { loadTasks } from '../apps/TasksApp';
+import type { AppId, WorkspaceId } from '../os/types';
 import { useUbuntu, YARU_ACCENTS } from '../os/useUbuntuStore';
-import { findNodes, ISO_DATA, mkdir, readFile, TRASH_FILES_DIR } from '../os/vfs';
+import { findNodes, getVfsStats, ISO_DATA, mkdir, readFile, TRASH_FILES_DIR } from '../os/vfs';
+
+const CalculatorApp = lazy(() => import('../apps/CalculatorApp').then((m) => ({ default: m.CalculatorApp })));
+const CameraApp = lazy(() => import('../apps/CameraApp').then((m) => ({ default: m.CameraApp })));
+const ChromiumApp = lazy(() => import('../apps/ChromiumApp').then((m) => ({ default: m.ChromiumApp })));
+const ClockApp = lazy(() => import('../apps/ClockApp').then((m) => ({ default: m.ClockApp })));
+const DevToolsApp = lazy(() => import('../apps/DevToolsApp').then((m) => ({ default: m.DevToolsApp })));
+const DocsApp = lazy(() => import('../apps/DocsApp').then((m) => ({ default: m.DocsApp })));
+const EditorApp = lazy(() => import('../apps/EditorApp').then((m) => ({ default: m.EditorApp })));
+const FilesApp = lazy(() => import('../apps/FilesApp').then((m) => ({ default: m.FilesApp })));
+const GalleryApp = lazy(() => import('../apps/GalleryApp').then((m) => ({ default: m.GalleryApp })));
+const InstallerApp = lazy(() => import('../apps/InstallerApp').then((m) => ({ default: m.InstallerApp })));
+const MediaPlayerApp = lazy(() => import('../apps/MediaPlayerApp').then((m) => ({ default: m.MediaPlayerApp })));
+const MonitorApp = lazy(() => import('../apps/MonitorApp').then((m) => ({ default: m.MonitorApp })));
+const NotesApp = lazy(() => import('../apps/NotesApp').then((m) => ({ default: m.NotesApp })));
+const PaintApp = lazy(() => import('../apps/PaintApp').then((m) => ({ default: m.PaintApp })));
+const QrConverterApp = lazy(() => import('../apps/QrConverterApp').then((m) => ({ default: m.QrConverterApp })));
+const RemotePcApp = lazy(() => import('../apps/RemotePcApp').then((m) => ({ default: m.RemotePcApp })));
+const RestClientApp = lazy(() => import('../apps/RestClientApp').then((m) => ({ default: m.RestClientApp })));
+const SettingsApp = lazy(() => import('../apps/SettingsApp').then((m) => ({ default: m.SettingsApp })));
+const SoftwareApp = lazy(() => import('../apps/SoftwareApp').then((m) => ({ default: m.SoftwareApp })));
+const SqlStudioApp = lazy(() => import('../apps/SqlStudioApp').then((m) => ({ default: m.SqlStudioApp })));
+const SshApp = lazy(() => import('../apps/SshApp').then((m) => ({ default: m.SshApp })));
+const SystemdApp = lazy(() => import('../apps/SystemdApp').then((m) => ({ default: m.SystemdApp })));
+const TasksApp = lazy(() => import('../apps/TasksApp').then((m) => ({ default: m.TasksApp })));
+const TerminalApp = lazy(() => import('../apps/TerminalApp').then((m) => ({ default: m.TerminalApp })));
+const VaultApp = lazy(() => import('../apps/VaultApp').then((m) => ({ default: m.VaultApp })));
+const VSCodeApp = lazy(() => import('../apps/VSCodeApp').then((m) => ({ default: m.VSCodeApp })));
+const WeatherApp = lazy(() => import('../apps/WeatherApp').then((m) => ({ default: m.WeatherApp })));
+const WebAppRunner = lazy(() => import('../apps/WebAppRunner').then((m) => ({ default: m.WebAppRunner })));
 
 const APP_CATALOG: {
   id: AppId;
@@ -99,6 +111,10 @@ const APP_CATALOG: {
   { id: 'clock', label: 'Relógio', bg: 'linear-gradient(135deg, #4F46E5, #312E81)', icon: Clock },
   { id: 'camera', label: 'Câmera', bg: 'linear-gradient(135deg, #059669, #065F46)', icon: Camera },
   { id: 'devtools', label: 'DevTools', bg: 'linear-gradient(135deg, #7C3AED, #4C1D95)', icon: Wrench },
+  { id: 'vault', label: 'Cofre AES', bg: 'linear-gradient(135deg, #10B981, #065F46)', icon: KeyRound },
+  { id: 'tasks', label: 'Tarefas', bg: 'linear-gradient(135deg, #F59E0B, #B45309)', icon: ListChecks },
+  { id: 'sqlstudio', label: 'SQL Studio', bg: 'linear-gradient(135deg, #0EA5E9, #1E3A8A)', icon: Database },
+  { id: 'converter', label: 'QR & Conv', bg: 'linear-gradient(135deg, #EC4899, #831843)', icon: QrCode },
 ];
 
 const DOCK_IDS: AppId[] = ['firefox', 'files', 'terminal', 'editor', 'software'];
@@ -130,6 +146,11 @@ export function DesktopShell() {
     showToast,
     customApps,
     launchCustomApp,
+    activeWorkspace,
+    setActiveWorkspace,
+    clipboardHistory,
+    copyToClipboard,
+    clearClipboardHistory,
   } = useUbuntu();
 
   const [clock, setClock] = useState(() =>
@@ -138,6 +159,7 @@ export function DesktopShell() {
   const [drawerFilter, setDrawerFilter] = useState('');
   const [globalQuery, setGlobalQuery] = useState('');
   const [calendarOpen, setCalendarOpen] = useState(false);
+  const [iconOrgOpen, setIconOrgOpen] = useState(false);
 
   useEffect(() => {
     const t = window.setInterval(() => {
@@ -152,13 +174,16 @@ export function DesktopShell() {
     ISO_DATA.wallpapers.find((w) => w.id === settings.wallpaperId) ||
     ISO_DATA.wallpapers[0];
 
-  const activeWindow = windows.find((w) => w.id === activeWindowId) || null;
+  const wsWindows = windows.filter((w) => (w.workspace ?? 1) === activeWorkspace);
+  const activeWindow = wsWindows.find((w) => w.id === activeWindowId) || null;
   const splitWindow =
     splitWindowId && activeWindow && splitWindowId !== activeWindow.id
-      ? windows.find((w) => w.id === splitWindowId) || null
+      ? wsWindows.find((w) => w.id === splitWindowId) || null
       : null;
 
+  const hiddenSet = new Set(settings.hiddenDesktopApps || []);
   const desktopApps = APP_CATALOG.filter((app) => {
+    if (hiddenSet.has(app.id)) return false;
     if (app.id === 'vscode') return isVsCodeInstalled;
     if (app.id === 'installer') return !settings.isSystemInstalled;
     return true;
@@ -218,6 +243,14 @@ export function DesktopShell() {
         return <CameraApp />;
       case 'devtools':
         return <DevToolsApp />;
+      case 'vault':
+        return <VaultApp />;
+      case 'tasks':
+        return <TasksApp />;
+      case 'sqlstudio':
+        return <SqlStudioApp />;
+      case 'converter':
+        return <QrConverterApp />;
       case 'webapp':
         return <WebAppRunner customAppId={filePath} />;
     }
@@ -237,19 +270,47 @@ export function DesktopShell() {
 
       {/* Barra Superior GNOME 50 */}
       <header className="gnome-topbar">
-        <button
-          type="button"
-          className={`topbar-pill ${overviewOpen ? 'active' : ''}`}
-          onClick={() => {
-            setDrawerOpen(false);
-            setQuickSettingsOpen(false);
-            setCalendarOpen(false);
-            setOverviewOpen((v) => !v);
-          }}
-        >
-          <LayoutGrid size={13} />
-          Atividades
-        </button>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+          <button
+            type="button"
+            className={`topbar-pill ${overviewOpen ? 'active' : ''}`}
+            onClick={() => {
+              setDrawerOpen(false);
+              setQuickSettingsOpen(false);
+              setCalendarOpen(false);
+              setOverviewOpen((v) => !v);
+            }}
+          >
+            <LayoutGrid size={13} />
+            Atividades
+          </button>
+
+          <div style={{ display: 'flex', gap: 2, background: 'rgba(255,255,255,0.08)', borderRadius: 999, padding: '2px 4px' }}>
+            {([1, 2, 3] as WorkspaceId[]).map((ws) => {
+              const hasWins = windows.some((w) => (w.workspace ?? 1) === ws);
+              const active = activeWorkspace === ws;
+              return (
+                <button
+                  key={ws}
+                  type="button"
+                  onClick={() => setActiveWorkspace(ws)}
+                  style={{
+                    border: 'none',
+                    borderRadius: 999,
+                    padding: '2px 7px',
+                    fontSize: 11,
+                    fontWeight: 700,
+                    background: active ? 'var(--yaru-accent)' : 'transparent',
+                    color: active ? '#fff' : hasWins ? '#FDE68A' : '#9CA3AF',
+                  }}
+                  title={`Área de Trabalho ${ws}`}
+                >
+                  {ws}
+                </button>
+              );
+            })}
+          </div>
+        </div>
 
         <button
           type="button"
@@ -307,6 +368,42 @@ export function DesktopShell() {
             }}
           >
             {toast}
+          </div>
+        )}
+
+        {!activeWindow && settings.showDesktopWidget !== false && (
+          <div
+            style={{
+              margin: '10px 14px 0',
+              padding: '10px 14px',
+              borderRadius: 16,
+              background: 'rgba(18, 18, 24, 0.62)',
+              backdropFilter: 'blur(14px)',
+              WebkitBackdropFilter: 'blur(14px)',
+              border: '1px solid rgba(255,255,255,0.14)',
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              gap: 10,
+              color: '#fff',
+            }}
+          >
+            <div>
+              <div className="tabular mono" style={{ fontSize: 24, fontWeight: 800, lineHeight: 1 }}>
+                {clock}
+              </div>
+              <div style={{ fontSize: 11.5, color: '#D1D5DB', marginTop: 3, textTransform: 'capitalize' }}>
+                {new Date().toLocaleDateString('pt-BR', { weekday: 'short', day: 'numeric', month: 'short' })} • Mesa {activeWorkspace}
+              </div>
+            </div>
+            <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+              <button type="button" className="yaru-btn" style={{ padding: '5px 8px', fontSize: 11 }} onClick={() => openApp('tasks')}>
+                <ListChecks size={13} color="#FBBF24" /> Tarefas ({loadTasks().filter((t) => t.status !== 'done').length})
+              </button>
+              <button type="button" className="yaru-btn" style={{ padding: '5px 8px', fontSize: 11 }} onClick={() => openApp('monitor')}>
+                {getVfsStats(vfs).files} arqs
+              </button>
+            </div>
           </div>
         )}
 
@@ -448,7 +545,7 @@ export function DesktopShell() {
                     </span>
                   </div>
                   <div className="yaru-win-btns">
-                    {windows.length >= 2 && win.id === activeWindow.id && (
+                    {wsWindows.length >= 2 && win.id === activeWindow.id && (
                       <button
                         type="button"
                         className="yaru-win-btn"
@@ -479,7 +576,15 @@ export function DesktopShell() {
                 </div>
 
                 <div className="app-body">
-                  {renderAppContent(win.appId, win.filePath)}
+                  <Suspense
+                    fallback={
+                      <div style={{ flex: 1, display: 'grid', placeItems: 'center', fontSize: 13, color: 'var(--yaru-text-dim)' }}>
+                        Carregando aplicativo Ubuntu...
+                      </div>
+                    }
+                  >
+                    {renderAppContent(win.appId, win.filePath)}
+                  </Suspense>
                 </div>
               </div>
             ))}
@@ -600,6 +705,21 @@ export function DesktopShell() {
                     Visual Studio Code + 25 compiladores disponíveis.
                   </div>
                 )}
+                {loadTasks().filter((t) => t.status !== 'done').slice(0, 3).map((task) => (
+                  <button
+                    key={task.id}
+                    type="button"
+                    className="yaru-btn"
+                    style={{ justifyContent: 'space-between', fontSize: 11.5, padding: '6px 9px' }}
+                    onClick={() => {
+                      setCalendarOpen(false);
+                      openApp('tasks');
+                    }}
+                  >
+                    <span>📌 {task.title}</span>
+                    {task.dueDate && <span className="mono">{task.dueDate}</span>}
+                  </button>
+                ))}
               </div>
             </div>
           </div>
@@ -695,6 +815,52 @@ export function DesktopShell() {
                 />
               ))}
             </div>
+
+            <div style={{ display: 'flex', gap: 6 }}>
+              <button
+                type="button"
+                className="yaru-btn"
+                style={{ flex: 1, fontSize: 11.5 }}
+                onClick={() => updateSettings({ showDesktopWidget: settings.showDesktopWidget === false })}
+              >
+                {settings.showDesktopWidget === false ? 'Mostrar Widget' : 'Ocultar Widget'}
+              </button>
+              <button
+                type="button"
+                className="yaru-btn"
+                style={{ flex: 1, fontSize: 11.5 }}
+                onClick={() => {
+                  setQuickSettingsOpen(false);
+                  setIconOrgOpen(true);
+                }}
+              >
+                <EyeOff size={13} /> Organizar Ícones
+              </button>
+            </div>
+
+            {clipboardHistory.length > 0 && (
+              <div style={{ borderTop: '1px solid rgba(255,255,255,0.12)', paddingTop: 8, display: 'flex', flexDirection: 'column', gap: 4 }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 11.5, color: '#D1D5DB' }}>
+                  <span style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+                    <Clipboard size={12} /> Área de Transferência ({clipboardHistory.length})
+                  </span>
+                  <button type="button" className="yaru-btn" style={{ padding: '2px 7px', fontSize: 10.5 }} onClick={clearClipboardHistory}>
+                    Limpar
+                  </button>
+                </div>
+                {clipboardHistory.slice(0, 4).map((clip, idx) => (
+                  <button
+                    key={`${clip.slice(0, 12)}_${idx}`}
+                    type="button"
+                    className="yaru-btn mono"
+                    style={{ justifyContent: 'flex-start', fontSize: 11, padding: '4px 8px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
+                    onClick={() => copyToClipboard(clip)}
+                  >
+                    {clip}
+                  </button>
+                ))}
+              </div>
+            )}
 
             <button
               type="button"
@@ -966,6 +1132,52 @@ export function DesktopShell() {
                   </span>
                 </button>
               ))}
+          </div>
+        </div>
+      )}
+
+      {/* Modal Organizar Ícones da Área de Trabalho */}
+      {iconOrgOpen && (
+        <div className="overlay-backdrop" onClick={() => setIconOrgOpen(false)}>
+          <div className="qs-card" style={{ margin: 'auto', maxHeight: '80dvh' }} onClick={(e) => e.stopPropagation()}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <strong style={{ fontSize: 14 }}>Ícones na Área de Trabalho</strong>
+              <button type="button" className="yaru-btn" style={{ padding: '4px 8px' }} onClick={() => setIconOrgOpen(false)}>
+                <X size={14} />
+              </button>
+            </div>
+            <div style={{ overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 6 }}>
+              {APP_CATALOG.map((app) => {
+                const isHidden = hiddenSet.has(app.id);
+                return (
+                  <label
+                    key={app.id}
+                    style={{
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                      padding: '6px 9px',
+                      borderRadius: 8,
+                      background: 'rgba(255,255,255,0.06)',
+                      fontSize: 13,
+                    }}
+                  >
+                    <span>{app.label}</span>
+                    <input
+                      type="checkbox"
+                      checked={!isHidden}
+                      onChange={(e) => {
+                        const cur = settings.hiddenDesktopApps || [];
+                        const next = e.target.checked
+                          ? cur.filter((id) => id !== app.id)
+                          : [...cur, app.id];
+                        updateSettings({ hiddenDesktopApps: next });
+                      }}
+                    />
+                  </label>
+                );
+              })}
+            </div>
           </div>
         </div>
       )}

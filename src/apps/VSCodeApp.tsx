@@ -17,7 +17,7 @@ import {
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { type CodeRunResult, detectLanguage, executeCodeUniversal } from '../os/codeRunner';
-import { cloneGitHubRepo, findGitRoot, runCurlHttp, runGitCommand } from '../os/gitEngine';
+import { cloneGitHubRepo, findGitRoot, pushFileToGitHub, runCurlHttp, runGitCommand } from '../os/gitEngine';
 import { findLanguageByPath, LANGUAGE_CATALOG, type LanguageSpec } from '../os/remoteCompiler';
 import { executeShellLine } from '../os/shellEngine';
 import { useUbuntu } from '../os/useUbuntuStore';
@@ -227,6 +227,23 @@ export function VSCodeApp({ initialPath }: { initialPath?: string }) {
   ]);
   const [termInput, setTermInput] = useState('');
   const [cursorInfo, setCursorInfo] = useState({ line: 1, col: 1 });
+  const [showFindReplace, setShowFindReplace] = useState(false);
+  const [findText, setFindText] = useState('');
+  const [replaceText, setReplaceText] = useState('');
+  const [ghSync, setGhSync] = useState<{ repo: string; branch: string; token: string }>(() => {
+    try {
+      const raw = localStorage.getItem('ubuntu_github_sync_v1');
+      if (raw) return JSON.parse(raw);
+    } catch {}
+    return { repo: '', branch: 'main', token: '' };
+  });
+  const [pushingGh, setPushingGh] = useState(false);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('ubuntu_github_sync_v1', JSON.stringify(ghSync));
+    } catch {}
+  }, [ghSync]);
 
   const editorRef = useRef<HTMLTextAreaElement | null>(null);
   const highlightRef = useRef<HTMLPreElement | null>(null);
@@ -711,6 +728,24 @@ export function VSCodeApp({ initialPath }: { initialPath?: string }) {
         <div style={{ display: 'flex', gap: 4, padding: '0 6px', flexShrink: 0 }}>
           <button
             type="button"
+            onClick={() => setShowFindReplace((v) => !v)}
+            style={{
+              background: showFindReplace ? '#007ACC' : '#323233',
+              color: '#FFFFFF',
+              border: '1px solid #444',
+              borderRadius: 6,
+              padding: '5px 7px',
+              fontSize: 12,
+              display: 'inline-flex',
+              alignItems: 'center',
+              cursor: 'pointer',
+            }}
+            title="Buscar e Substituir no arquivo"
+          >
+            <Search size={13} />
+          </button>
+          <button
+            type="button"
             onClick={() => setShowLangPicker((v) => !v)}
             style={{
               background: showLangPicker ? '#007ACC' : '#323233',
@@ -928,6 +963,20 @@ export function VSCodeApp({ initialPath }: { initialPath?: string }) {
                 >
                   <span>EXPLORADOR (/HOME/UBUNTU)</span>
                   <div style={{ display: 'flex', gap: 6 }}>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const base = '/home/ubuntu/Projetos/app_template.html';
+                        const code = '<!DOCTYPE html>\n<html lang="pt-BR">\n<body style="font-family:sans-serif;background:#0f172a;color:#f8fafc;padding:24px">\n  <h2>Novo Projeto Web Ubuntu</h2>\n  <button onclick="alert(\'Funcionando!\')">Clique</button>\n</body>\n</html>\n';
+                        setVfs((prev) => ensureDirAndWrite(prev, base, code));
+                        openFileTab(base);
+                        setSidebarView(null);
+                      }}
+                      style={{ background: '#007ACC', border: 'none', color: '#FFFFFF', borderRadius: 4, padding: '1px 5px', fontSize: 10.5, cursor: 'pointer' }}
+                      title="Criar projeto HTML Template"
+                    >
+                      +Tpl
+                    </button>
                     <button
                       type="button"
                       onClick={() => setNewItemMode(newItemMode === 'file' ? null : 'file')}
@@ -1284,6 +1333,61 @@ export function VSCodeApp({ initialPath }: { initialPath?: string }) {
                           {gitLog}
                         </div>
                       )}
+
+                      <div style={{ borderTop: '1px solid #3C3C3C', paddingTop: 8, display: 'flex', flexDirection: 'column', gap: 5 }}>
+                        <strong style={{ fontSize: 11, color: '#93C5FD' }}>GITHUB PUSH DIRETO (PAT)</strong>
+                        <input
+                          value={ghSync.repo}
+                          onChange={(e) => setGhSync((s) => ({ ...s, repo: e.target.value }))}
+                          placeholder="usuario/repositorio"
+                          autoCapitalize="off"
+                          style={{ background: '#3C3C3C', color: '#fff', border: '1px solid #444', borderRadius: 4, padding: '4px 6px', fontSize: 16 }}
+                        />
+                        <input
+                          value={ghSync.branch}
+                          onChange={(e) => setGhSync((s) => ({ ...s, branch: e.target.value }))}
+                          placeholder="branch (ex: main)"
+                          autoCapitalize="off"
+                          style={{ background: '#3C3C3C', color: '#fff', border: '1px solid #444', borderRadius: 4, padding: '4px 6px', fontSize: 16 }}
+                        />
+                        <input
+                          type="password"
+                          value={ghSync.token}
+                          onChange={(e) => setGhSync((s) => ({ ...s, token: e.target.value }))}
+                          placeholder="GitHub Token (ghp_...)"
+                          style={{ background: '#3C3C3C', color: '#fff', border: '1px solid #444', borderRadius: 4, padding: '4px 6px', fontSize: 16 }}
+                        />
+                        <button
+                          type="button"
+                          disabled={pushingGh}
+                          onClick={async () => {
+                            setPushingGh(true);
+                            const relPath = activeTab.replace(/^\/home\/ubuntu\/Projetos\//, '').replace(/^\/home\/ubuntu\//, '');
+                            const res = await pushFileToGitHub({
+                              repo: ghSync.repo,
+                              branch: ghSync.branch,
+                              filePathInRepo: relPath,
+                              content: currentCode,
+                              message: gitCommitMsg || `Update ${relPath}`,
+                              token: ghSync.token,
+                            });
+                            setGitNotice(res.message);
+                            setPushingGh(false);
+                          }}
+                          style={{
+                            background: '#2563EB',
+                            color: '#fff',
+                            border: 'none',
+                            borderRadius: 4,
+                            padding: '6px 8px',
+                            fontSize: 11.5,
+                            fontWeight: 700,
+                            cursor: 'pointer',
+                          }}
+                        >
+                          {pushingGh ? 'Enviando...' : `Push '${activeTab.split('/').pop()}'`}
+                        </button>
+                      </div>
                     </>
                   )}
                 </div>
@@ -1338,6 +1442,54 @@ export function VSCodeApp({ initialPath }: { initialPath?: string }) {
 
         {/* Área do Editor + Quick Bar */}
         <div style={{ flex: 1, display: 'flex', flexDirection: 'column', minWidth: 0, minHeight: 0 }}>
+          {showFindReplace && (
+            <div
+              style={{
+                display: 'flex',
+                gap: 5,
+                padding: '6px 8px',
+                background: '#252526',
+                borderBottom: '1px solid #3C3C3C',
+                flexWrap: 'wrap',
+              }}
+            >
+              <input
+                value={findText}
+                onChange={(e) => setFindText(e.target.value)}
+                placeholder="Buscar..."
+                autoCapitalize="off"
+                style={{ flex: 1, minWidth: 100, background: '#3C3C3C', color: '#fff', border: '1px solid #555', borderRadius: 4, padding: '4px 6px', fontSize: 16 }}
+              />
+              <input
+                value={replaceText}
+                onChange={(e) => setReplaceText(e.target.value)}
+                placeholder="Substituir..."
+                autoCapitalize="off"
+                style={{ flex: 1, minWidth: 100, background: '#3C3C3C', color: '#fff', border: '1px solid #555', borderRadius: 4, padding: '4px 6px', fontSize: 16 }}
+              />
+              <button
+                type="button"
+                onClick={() => {
+                  if (!findText) return;
+                  handleCodeChange(currentCode.replace(findText, replaceText));
+                }}
+                style={{ background: '#007ACC', color: '#fff', border: 'none', borderRadius: 4, padding: '4px 8px', fontSize: 11.5 }}
+              >
+                1x
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  if (!findText) return;
+                  handleCodeChange(currentCode.split(findText).join(replaceText));
+                }}
+                style={{ background: '#16A34A', color: '#fff', border: 'none', borderRadius: 4, padding: '4px 8px', fontSize: 11.5 }}
+              >
+                Tudo ({findText ? Math.max(0, currentCode.split(findText).length - 1) : 0})
+              </button>
+            </div>
+          )}
+
           {/* Breadcrumb + Atalhos de símbolos */}
           <div
             style={{

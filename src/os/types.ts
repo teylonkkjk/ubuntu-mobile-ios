@@ -53,7 +53,13 @@ export type AppId =
   | 'weather'
   | 'camera'
   | 'devtools'
-  | 'webapp';
+  | 'webapp'
+  | 'vault'
+  | 'tasks'
+  | 'sqlstudio'
+  | 'converter';
+
+export type WorkspaceId = 1 | 2 | 3;
 
 export type CustomAppCategory = 'social' | 'media' | 'ai' | 'dev' | 'tools' | 'shop' | 'local';
 
@@ -77,6 +83,7 @@ export interface OpenAppWindow {
   title: string;
   openedAt: number;
   filePath?: string;
+  workspace?: WorkspaceId;
 }
 
 export interface UbuntuSettings {
@@ -93,4 +100,6 @@ export interface UbuntuSettings {
   isSystemInstalled: boolean;
   systemLanguage: string;
   customWallpaperSrc: string | null;
+  showDesktopWidget?: boolean;
+  hiddenDesktopApps?: AppId[];
 }

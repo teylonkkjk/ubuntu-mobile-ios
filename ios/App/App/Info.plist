@@ -52,5 +52,15 @@
 	</array>
 	<key>UIViewControllerBasedStatusBarAppearance</key>
 	<true/>
+	<key>NSCameraUsageDescription</key>
+	<string>O Ubuntu Mobile usa a câmera para tirar fotos e ler códigos QR.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>O Ubuntu Mobile usa o microfone para o Gravador de Voz.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>O Ubuntu Mobile acessa fotos para importar arquivos e definir wallpapers.</string>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>O Ubuntu Mobile salva imagens exportadas na galeria.</string>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>O Ubuntu Mobile conecta ao seu notebook na rede local (PC Remoto e SSH).</string>
 </dict>
 </plist>

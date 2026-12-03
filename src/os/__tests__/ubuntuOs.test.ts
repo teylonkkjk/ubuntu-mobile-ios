@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { evaluateSheetFormula } from '../../apps/DocsApp';
+import { csvToSqlScript } from '../../apps/SqlStudioApp';
 import { APP_STORE_CATALOG, findCatalogApp, normalizeAppUrl } from '../appStoreCatalog';
 import { executeCodeUniversal, runCodeSource, runJavaScript, runPython, runSqlLocal } from '../codeRunner';
+import { decryptVault, encryptVault, generateStrongPassword } from '../vaultCrypto';
 import { findLanguageByPath, LANGUAGE_CATALOG } from '../remoteCompiler';
 import { executeShellLine, getAutocompleteSuggestions } from '../shellEngine';
 import { createZipArchive, extractZipArchive, unzipVfsFile, zipVfsPath } from '../zipEngine';
@@ -661,5 +663,63 @@ describe('Chromium browser & Universal Custom App Store (snap / install-app)', (
 
     const snapRm = executeShellLine('snap remove youtube', ctx);
     expect(snapRm.effects).toContainEqual({ type: 'uninstallCustomApp', idOrName: 'youtube' });
+  });
+});
+
+describe('Vault AES-256, CSV-to-SQL Studio, GNU nano, and REPL shell effects', () => {
+  it('encrypts and decrypts Vault entries with AES-256-GCM and rejects wrong passwords', async () => {
+    const pwd = generateStrongPassword(20);
+    expect(pwd.length).toBe(20);
+
+    const sample = [
+      { id: '1', title: 'GitHub', username: 'dev', password: pwd, updatedAt: Date.now() },
+    ];
+    const cipher = await encryptVault(sample, 'MestraSegura123');
+    expect(cipher).not.toContain(pwd);
+
+    const decrypted = await decryptVault(cipher, 'MestraSegura123');
+    expect(decrypted.length).toBe(1);
+    expect(decrypted[0].password).toBe(pwd);
+
+    await expect(decryptVault(cipher, 'SenhaErrada')).rejects.toThrow();
+  });
+
+  it('converts CSV to SQL script and executes cleanly in runSqlLocal', () => {
+    const csv = 'nome,idade\nAna,28\nBruno,34\n';
+    const script = csvToSqlScript('pessoas', csv);
+    const res = runSqlLocal(script);
+    expect(res.isError).toBe(false);
+    expect(res.output).toContain('Ana');
+    expect(res.output).toContain('| 2            |');
+  });
+
+  it('dispatches nano, python3/node REPL, and new app shortcuts from shell', () => {
+    const vfs = createInitialVfs();
+    const ctx = {
+      vfs,
+      cwd: '/home/ubuntu',
+      userName: 'ubuntu',
+      hostname: 'ubuntu-iphone',
+      history: [],
+      installedExtra: [] as string[],
+      uptimeSec: 120,
+    };
+
+    expect(executeShellLine('nano notas.txt', ctx).effects).toContainEqual({
+      type: 'openNano',
+      filePath: '/home/ubuntu/notas.txt',
+    });
+    expect(executeShellLine('python3', ctx).effects).toContainEqual({
+      type: 'startRepl',
+      lang: 'python',
+    });
+    expect(executeShellLine('node', ctx).effects).toContainEqual({
+      type: 'startRepl',
+      lang: 'node',
+    });
+    expect(executeShellLine('vault', ctx).effects).toContainEqual({ type: 'openApp', appId: 'vault' });
+    expect(executeShellLine('tasks', ctx).effects).toContainEqual({ type: 'openApp', appId: 'tasks' });
+    expect(executeShellLine('sqlstudio', ctx).effects).toContainEqual({ type: 'openApp', appId: 'sqlstudio' });
+    expect(executeShellLine('qr', ctx).effects).toContainEqual({ type: 'openApp', appId: 'converter' });
   });
 });

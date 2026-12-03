@@ -63,6 +63,8 @@ export type ShellSideEffect =
       openMode: 'native' | 'embed';
     }
   | { type: 'uninstallCustomApp'; idOrName: string }
+  | { type: 'openNano'; filePath: string }
+  | { type: 'startRepl'; lang: 'python' | 'node' }
   | { type: 'reboot' }
   | { type: 'lock' };
 
@@ -190,9 +192,9 @@ function runSingleCommand(
         '  Sistema & Serviços  : systemctl, journalctl, ufw, crontab, dmesg, htop, neofetch, uname [-a], lsb_release, whoami, id, free, df, ps, env',
         '  Pacotes (1829 reais): dpkg -l [filtro], apt search <nome>, apt show <nome>, apt install <nome|code>, apt list',
         '  Instalar Qualquer App: snap find [filtro], snap install <app|url>, snap remove <app>, install-app <Nome> <URL>',
-        '  25+ Linguagens      : python3 [--real], node, ts-node, gcc, g++, javac, java, rustc, go, mcs, php, ruby, lua, swift, zig, perl, sqlite3, bash, langs',
-        '  Git, Web & Arquivos : git (init, clone, status, add, commit, log, diff, branch, checkout), zip, unzip, curl <url>, ssh <user@host>',
-        '  Apps & Sistema      : chromium/chrome/firefox, docs, gallery, media, paint, postman/rest, remotepc, services, clock, weather, camera, devtools, code, nautilus, clear, reboot',
+        '  25+ Linguagens      : python3 [arq|--real], node [arq], ts-node, gcc, g++, javac, java, rustc, go, php, ruby, lua, swift, zig, perl, sqlite3, bash, langs',
+        '  Git, Web & Arquivos : git (init, clone, status, add, commit, log, diff, branch, checkout), zip, unzip, curl <url>, ssh, nano <arq>',
+        '  Apps & Sistema      : chromium/chrome, docs, gallery, media, paint, postman, remotepc, services, clock, weather, camera, devtools, vault, tasks, sqlstudio, qr, code, nautilus, clear, reboot',
       );
       break;
 
@@ -612,7 +614,8 @@ function runSingleCommand(
           if (res.output) outLines.push(res.output);
         }
       } else {
-        outLines.push(`Python ${ISO_DATA.pythonVersion} (Ubuntu 26.04 ISO) — use python3 ola.py ou python3 --real ola.py`);
+        effects.push({ type: 'startRepl', lang: 'python' });
+        outLines.push(`Python ${ISO_DATA.pythonVersion} (Ubuntu 26.04 Mobile REPL) — digite 'exit()' para sair.`);
       }
       break;
     }
@@ -714,7 +717,8 @@ function runSingleCommand(
           if (res.output) outLines.push(res.output);
         }
       } else {
-        outLines.push('Node.js on Ubuntu Mobile — use node -e "console.log(1+1)" ou node Projetos/app.js');
+        effects.push({ type: 'startRepl', lang: 'node' });
+        outLines.push('Welcome to Node.js Ubuntu Mobile REPL — digite ".exit" ou "exit" para sair.');
       }
       break;
     }
@@ -763,7 +767,6 @@ function runSingleCommand(
       break;
     }
 
-    case 'nano':
     case 'gedit': {
       const target = rest[0] ? normalizePath(rest[0], cwd) : undefined;
       effects.push({ type: 'openApp', appId: 'editor', filePath: target });
@@ -1013,6 +1016,36 @@ function runSingleCommand(
       effects.push({ type: 'openApp', appId: 'devtools' });
       outLines.push('Abrindo DevTools Linux...');
       break;
+
+    case 'vault':
+    case 'passwords':
+      effects.push({ type: 'openApp', appId: 'vault' });
+      outLines.push('Abrindo Cofre de Senhas AES-256...');
+      break;
+
+    case 'tasks':
+    case 'todo':
+      effects.push({ type: 'openApp', appId: 'tasks' });
+      outLines.push('Abrindo Tarefas & Agenda...');
+      break;
+
+    case 'sqlstudio':
+      effects.push({ type: 'openApp', appId: 'sqlstudio' });
+      outLines.push('Abrindo SQLite Studio Visual...');
+      break;
+
+    case 'qr':
+    case 'converter':
+      effects.push({ type: 'openApp', appId: 'converter' });
+      outLines.push('Abrindo Leitor QR & Conversor...');
+      break;
+
+    case 'nano': {
+      const target = rest[0] ? normalizePath(rest[0], cwd) : normalizePath('novo.txt', cwd);
+      effects.push({ type: 'openNano', filePath: target });
+      outLines.push(`Abrindo GNU nano em ${target}...`);
+      break;
+    }
 
     case 'sudo': {
       if (rest.length === 0) {
@@ -1388,8 +1421,9 @@ export function getAutocompleteSuggestions(
       'python3', 'node', 'ts-node', 'gcc', 'g++', 'rustc', 'go',
       'javac', 'java', 'php', 'ruby', 'lua', 'swift', 'zig', 'perl',
       'sqlite3', 'bash', 'langs', 'git', 'zip', 'unzip', 'curl', 'ssh', 'remotepc',
-      'firefox', 'chromium', 'chrome', 'brave', 'browser', 'snap', 'install-app',
+      'firefox', 'chromium', 'chrome', 'brave', 'browser', 'snap', 'install-app', 'nano',
       'docs', 'gallery', 'media', 'paint', 'rest', 'services', 'clock', 'weather', 'camera', 'devtools',
+      'vault', 'tasks', 'sqlstudio', 'qr', 'converter',
       'code', 'nautilus', 'ubuntu-installer', 'clear', 'help', 'reboot',
     ];
     return builtins.filter((b) => b.startsWith(last));

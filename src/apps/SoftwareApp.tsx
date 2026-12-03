@@ -7,16 +7,20 @@ import {
   Code2,
   Compass,
   Cpu,
+  Database,
   Download,
   ExternalLink,
   HardDrive,
   Image as ImageIcon,
+  KeyRound,
+  ListChecks,
   Monitor,
   Music,
   Package,
   Palette,
   Pin,
   Plus,
+  QrCode,
   Search,
   Send,
   Server,
@@ -880,6 +884,58 @@ export function SoftwareApp() {
               <button type="button" className="yaru-btn" onClick={() => openApp('devtools')}>
                 Abrir
               </button>
+            </div>
+
+            <div className="yaru-card" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                <div style={{ width: 38, height: 38, borderRadius: 10, background: 'linear-gradient(135deg, #10B981, #065F46)', display: 'grid', placeItems: 'center', flexShrink: 0 }}>
+                  <KeyRound size={20} color="#fff" />
+                </div>
+                <div>
+                  <strong style={{ fontSize: 14 }}>Cofre de Senhas (AES-256)</strong>
+                  <div style={{ fontSize: 11.5, color: '#22C55E' }}>Armazene senhas e tokens cifrados no aparelho</div>
+                </div>
+              </div>
+              <button type="button" className="yaru-btn" onClick={() => openApp('vault')}>Abrir</button>
+            </div>
+
+            <div className="yaru-card" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                <div style={{ width: 38, height: 38, borderRadius: 10, background: 'linear-gradient(135deg, #F59E0B, #B45309)', display: 'grid', placeItems: 'center', flexShrink: 0 }}>
+                  <ListChecks size={20} color="#fff" />
+                </div>
+                <div>
+                  <strong style={{ fontSize: 14 }}>Tarefas & Agenda</strong>
+                  <div style={{ fontSize: 11.5, color: '#22C55E' }}>Kanban e lembretes integrados ao Calendário GNOME</div>
+                </div>
+              </div>
+              <button type="button" className="yaru-btn" onClick={() => openApp('tasks')}>Abrir</button>
+            </div>
+
+            <div className="yaru-card" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                <div style={{ width: 38, height: 38, borderRadius: 10, background: 'linear-gradient(135deg, #0EA5E9, #1E3A8A)', display: 'grid', placeItems: 'center', flexShrink: 0 }}>
+                  <Database size={20} color="#fff" />
+                </div>
+                <div>
+                  <strong style={{ fontSize: 14 }}>SQLite Studio Visual</strong>
+                  <div style={{ fontSize: 11.5, color: '#22C55E' }}>Consultas SQL interativas + importação automática de CSV</div>
+                </div>
+              </div>
+              <button type="button" className="yaru-btn" onClick={() => openApp('sqlstudio')}>Abrir</button>
+            </div>
+
+            <div className="yaru-card" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                <div style={{ width: 38, height: 38, borderRadius: 10, background: 'linear-gradient(135deg, #EC4899, #831843)', display: 'grid', placeItems: 'center', flexShrink: 0 }}>
+                  <QrCode size={20} color="#fff" />
+                </div>
+                <div>
+                  <strong style={{ fontSize: 14 }}>QR Code & Conversor</strong>
+                  <div style={{ fontSize: 11.5, color: '#22C55E' }}>Leitor/Gerador QR, conversor PNG/JPG/WebP e PDF</div>
+                </div>
+              </div>
+              <button type="button" className="yaru-btn" onClick={() => openApp('converter')}>Abrir</button>
             </div>
           </>
         )}

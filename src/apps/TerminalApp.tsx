@@ -1,10 +1,11 @@
+import { Plus, Save, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import { executeCodeUniversal } from '../os/codeRunner';
+import { executeCodeUniversal, runJavaScript, runPython } from '../os/codeRunner';
 import { cloneGitHubRepo, runCurlHttp } from '../os/gitEngine';
 import { executeShellLine, getAutocompleteSuggestions } from '../os/shellEngine';
-import { unzipVfsFile } from '../os/zipEngine';
-import { ISO_DATA, readFile } from '../os/vfs';
 import { useUbuntu } from '../os/useUbuntuStore';
+import { ISO_DATA, mkdir, readFile, writeFile } from '../os/vfs';
+import { unzipVfsFile } from '../os/zipEngine';
 
 interface TermEntry {
   id: string;
@@ -14,24 +15,63 @@ interface TermEntry {
   isBanner?: boolean;
 }
 
+interface NanoState {
+  filePath: string;
+  content: string;
+  status?: string;
+}
+
+interface TerminalTab {
+  id: string;
+  title: string;
+  cwd: string;
+  entries: TermEntry[];
+  cmdHistory: string[];
+  histIdx: number;
+  replLang: 'python' | 'node' | null;
+  replDecls: string[];
+  nano: NanoState | null;
+}
+
 const TOUCH_SHORTCUTS = [
   { label: 'Tab', action: 'tab' },
   { label: '↑', action: 'up' },
   { label: '↓', action: 'down' },
   { label: 'neofetch', insert: 'neofetch' },
   { label: 'ls -la', insert: 'ls -la' },
+  { label: 'nano', insert: 'nano ' },
   { label: '|', insert: ' | ' },
   { label: '>', insert: ' > ' },
   { label: '~/', insert: '~/' },
   { label: 'clear', insert: 'clear' },
 ];
 
+function createTab(idx: number, initialCwd: string): TerminalTab {
+  return {
+    id: `term_${Date.now()}_${idx}`,
+    title: `bash ${idx}`,
+    cwd: initialCwd,
+    entries: [
+      {
+        id: `welcome_${idx}`,
+        isBanner: true,
+        output: `${ISO_DATA.releaseInfo}\nBash ${ISO_DATA.bashVersion} | ${ISO_DATA.totalPackages} pacotes ISO | Digite 'help', 'nano' ou 'python3'.`,
+      },
+    ],
+    cmdHistory: ['neofetch', 'ls -la', 'cat /etc/os-release', 'python3 ola.py'],
+    histIdx: -1,
+    replLang: null,
+    replDecls: [],
+    nano: null,
+  };
+}
+
 export function TerminalApp() {
   const {
     vfs,
     setVfs,
-    cwd,
-    setCwd,
+    cwd: globalCwd,
+    setCwd: setGlobalCwd,
     settings,
     installedExtra,
     setInstalledExtra,
@@ -40,72 +80,138 @@ export function TerminalApp() {
     rebootSystem,
     installCustomApp,
     uninstallCustomApp,
+    showToast,
   } = useUbuntu();
 
-  const [entries, setEntries] = useState<TermEntry[]>([
-    {
-      id: 'welcome',
-      isBanner: true,
-      output: `${ISO_DATA.releaseInfo}\nBash ${ISO_DATA.bashVersion} | ${ISO_DATA.totalPackages} pacotes da ISO | Digite 'help' ou 'neofetch'.`,
-    },
-  ]);
+  const [tabs, setTabs] = useState<TerminalTab[]>(() => [createTab(1, globalCwd)]);
+  const [activeTabId, setActiveTabId] = useState<string>(() => tabs[0].id);
   const [input, setInput] = useState('');
-  const [cmdHistory, setCmdHistory] = useState<string[]>([
-    'neofetch',
-    'ls -la',
-    'cat /etc/os-release',
-    'dpkg -l gnome',
-    'python3 ola.py',
-  ]);
-  const [histIdx, setHistIdx] = useState(-1);
 
   const scrollRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+
+  const activeTab = tabs.find((t) => t.id === activeTabId) ?? tabs[0];
+
+  const updateTab = (tabId: string, updater: (t: TerminalTab) => TerminalTab) => {
+    setTabs((prev) => prev.map((t) => (t.id === tabId ? updater(t) : t)));
+  };
 
   useEffect(() => {
     if (scrollRef.current) {
       scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
     }
-  }, [entries]);
+  }, [activeTab.entries, activeTabId]);
 
-  const shortCwd = cwd === '/home/ubuntu' ? '~' : cwd.replace(/^\/home\/ubuntu\//, '~/');
-  const promptText = `${settings.userName}@${settings.hostname}:${shortCwd}$`;
+  const shortCwd = activeTab.cwd === '/home/ubuntu' ? '~' : activeTab.cwd.replace(/^\/home\/ubuntu\//, '~/');
+  const promptText =
+    activeTab.replLang === 'python'
+      ? '>>>'
+      : activeTab.replLang === 'node'
+        ? '>'
+        : `${settings.userName}@${settings.hostname}:${shortCwd}$`;
+
+  const runReplLine = (tab: TerminalTab, rawLine: string) => {
+    const trimmed = rawLine.trim();
+    if (trimmed === 'exit()' || trimmed === 'quit()' || trimmed === '.exit' || trimmed === 'exit') {
+      updateTab(tab.id, (t) => ({
+        ...t,
+        replLang: null,
+        replDecls: [],
+        entries: [...t.entries, { id: `r_${Date.now()}`, prompt: promptText, command: trimmed, output: '[REPL encerrado]' }],
+      }));
+      setInput('');
+      return;
+    }
+    if (!trimmed) {
+      updateTab(tab.id, (t) => ({
+        ...t,
+        entries: [...t.entries, { id: `r_${Date.now()}`, prompt: promptText, command: '', output: '' }],
+      }));
+      setInput('');
+      return;
+    }
+
+    if (tab.replLang === 'python') {
+      const isAssignOrStmt = /^(def |class |for |while |if |import |from |[A-Za-z_]\w*\s*=[^=]|print\()/.test(trimmed);
+      const codeToRun = isAssignOrStmt
+        ? [...tab.replDecls, rawLine].join('\n')
+        : [...tab.replDecls, `print(${trimmed})`].join('\n');
+      const res = runPython(codeToRun);
+      const nextDecls = !res.isError && isAssignOrStmt && !trimmed.startsWith('print(')
+        ? [...tab.replDecls, rawLine]
+        : tab.replDecls;
+      updateTab(tab.id, (t) => ({
+        ...t,
+        replDecls: nextDecls,
+        entries: [
+          ...t.entries,
+          { id: `r_${Date.now()}_${Math.random()}`, prompt: '>>>', command: rawLine, output: res.output },
+        ],
+      }));
+      setInput('');
+      return;
+    }
+
+    const isDecl = /^(const |let |var |function |class |console\.)/.test(trimmed);
+    const codeToRun = isDecl
+      ? [...tab.replDecls, rawLine].join('\n')
+      : [...tab.replDecls, `console.log(${trimmed})`].join('\n');
+    const res = runJavaScript(codeToRun);
+    const nextDecls = !res.isError && isDecl && !trimmed.startsWith('console.')
+      ? [...tab.replDecls, rawLine]
+      : tab.replDecls;
+    updateTab(tab.id, (t) => ({
+      ...t,
+      replDecls: nextDecls,
+      entries: [
+        ...t.entries,
+        { id: `r_${Date.now()}_${Math.random()}`, prompt: '>', command: rawLine, output: res.output },
+      ],
+    }));
+    setInput('');
+  };
 
   const runCommand = (rawLine: string) => {
+    if (activeTab.replLang) {
+      runReplLine(activeTab, rawLine);
+      return;
+    }
+
     const trimmed = rawLine.trim();
     const res = executeShellLine(trimmed, {
       vfs,
-      cwd,
+      cwd: activeTab.cwd,
       userName: settings.userName,
       hostname: settings.hostname,
-      history: cmdHistory,
+      history: activeTab.cmdHistory,
       installedExtra,
       uptimeSec,
     });
 
     setVfs(res.vfs);
-    setCwd(res.cwd);
+    setGlobalCwd(res.cwd);
     setInstalledExtra(res.installedExtra);
 
     const shouldClear = res.effects.some((e) => e.type === 'clear');
-    if (shouldClear) {
-      setEntries([]);
-    } else {
-      setEntries((prev) => [
-        ...prev,
-        {
-          id: `${Date.now()}_${Math.random()}`,
-          prompt: promptText,
-          command: trimmed,
-          output: res.output,
-        },
-      ]);
-    }
+    const targetTabId = activeTab.id;
 
-    if (trimmed) {
-      setCmdHistory((prev) => [...prev, trimmed]);
-    }
-    setHistIdx(-1);
+    updateTab(targetTabId, (t) => ({
+      ...t,
+      cwd: res.cwd,
+      cmdHistory: trimmed ? [...t.cmdHistory, trimmed] : t.cmdHistory,
+      histIdx: -1,
+      entries: shouldClear
+        ? []
+        : [
+            ...t.entries,
+            {
+              id: `${Date.now()}_${Math.random()}`,
+              prompt: promptText,
+              command: trimmed,
+              output: res.output,
+            },
+          ],
+    }));
     setInput('');
 
     for (const eff of res.effects) {
@@ -124,6 +230,18 @@ export function TerminalApp() {
         });
       } else if (eff.type === 'uninstallCustomApp') {
         uninstallCustomApp(eff.idOrName);
+      } else if (eff.type === 'openNano') {
+        const existing = readFile(res.vfs, eff.filePath) ?? '';
+        updateTab(targetTabId, (t) => ({
+          ...t,
+          nano: { filePath: eff.filePath, content: existing },
+        }));
+      } else if (eff.type === 'startRepl') {
+        updateTab(targetTabId, (t) => ({
+          ...t,
+          replLang: eff.lang,
+          replDecls: [],
+        }));
       } else if (eff.type === 'reboot') {
         rebootSystem();
       } else if (eff.type === 'runRemoteCode') {
@@ -136,251 +254,398 @@ export function TerminalApp() {
           languageId: eff.languageId,
           runBash: () => '',
         }).then((codeRes) => {
-          setEntries((prev) => [
-            ...prev,
-            {
-              id: `rem_${Date.now()}_${Math.random()}`,
-              output: `[${codeRes.language} • exit ${codeRes.exitCode} • ${codeRes.durationMs}ms]\n${codeRes.output}`,
-            },
-          ]);
+          updateTab(targetTabId, (t) => ({
+            ...t,
+            entries: [
+              ...t.entries,
+              {
+                id: `rem_${Date.now()}_${Math.random()}`,
+                output: `[${codeRes.language} • exit ${codeRes.exitCode} • ${codeRes.durationMs}ms]\n${codeRes.output}`,
+              },
+            ],
+          }));
         });
       } else if (eff.type === 'gitClone') {
         void cloneGitHubRepo(eff.url, eff.destDir, res.vfs).then((cloneRes) => {
           setVfs(cloneRes.vfs);
-          setEntries((prev) => [
-            ...prev,
-            {
-              id: `git_${Date.now()}_${Math.random()}`,
-              output: cloneRes.output,
-            },
-          ]);
+          updateTab(targetTabId, (t) => ({
+            ...t,
+            entries: [...t.entries, { id: `git_${Date.now()}_${Math.random()}`, output: cloneRes.output }],
+          }));
         });
       } else if (eff.type === 'httpCurl') {
         void runCurlHttp(eff.url).then((httpOut) => {
-          setEntries((prev) => [
-            ...prev,
-            {
-              id: `curl_${Date.now()}_${Math.random()}`,
-              output: httpOut,
-            },
-          ]);
+          updateTab(targetTabId, (t) => ({
+            ...t,
+            entries: [...t.entries, { id: `curl_${Date.now()}_${Math.random()}`, output: httpOut }],
+          }));
         });
       } else if (eff.type === 'unzipFile') {
         void unzipVfsFile(res.vfs, eff.zipPath, eff.destDir)
           .then((uRes) => {
             setVfs(uRes.vfs);
-            setEntries((prev) => [
-              ...prev,
-              {
-                id: `unzip_${Date.now()}_${Math.random()}`,
-                output: `Extraídos ${uRes.extracted.length} arquivo(s):\n${uRes.extracted.join('\n')}`,
-              },
-            ]);
+            updateTab(targetTabId, (t) => ({
+              ...t,
+              entries: [
+                ...t.entries,
+                {
+                  id: `unzip_${Date.now()}_${Math.random()}`,
+                  output: `Extraídos ${uRes.extracted.length} arquivo(s):\n${uRes.extracted.join('\n')}`,
+                },
+              ],
+            }));
           })
           .catch((err) => {
-            setEntries((prev) => [
-              ...prev,
-              {
-                id: `unziperr_${Date.now()}`,
-                output: err instanceof Error ? err.message : String(err),
-              },
-            ]);
+            updateTab(targetTabId, (t) => ({
+              ...t,
+              entries: [
+                ...t.entries,
+                { id: `unziperr_${Date.now()}`, output: err instanceof Error ? err.message : String(err) },
+              ],
+            }));
           });
       }
     }
   };
 
   const handleTab = () => {
-    const suggestions = getAutocompleteSuggestions(input, vfs, cwd);
+    if (activeTab.replLang) return;
+    const suggestions = getAutocompleteSuggestions(input, vfs, activeTab.cwd);
     if (suggestions.length === 1) {
       const tokens = input.split(/\s+/);
       tokens[tokens.length - 1] = suggestions[0];
       setInput(tokens.join(' '));
     } else if (suggestions.length > 1) {
-      setEntries((prev) => [
-        ...prev,
-        {
-          id: `tab_${Date.now()}`,
-          prompt: promptText,
-          command: input,
-          output: suggestions.join('   '),
-        },
-      ]);
+      updateTab(activeTab.id, (t) => ({
+        ...t,
+        entries: [
+          ...t.entries,
+          { id: `tab_${Date.now()}`, prompt: promptText, command: input, output: suggestions.join('   ') },
+        ],
+      }));
     }
   };
 
   const handleHistoryUp = () => {
-    if (cmdHistory.length === 0) return;
-    const nextIdx = histIdx < 0 ? cmdHistory.length - 1 : Math.max(0, histIdx - 1);
-    setHistIdx(nextIdx);
-    setInput(cmdHistory[nextIdx]);
+    if (activeTab.cmdHistory.length === 0) return;
+    const nextIdx = activeTab.histIdx < 0 ? activeTab.cmdHistory.length - 1 : Math.max(0, activeTab.histIdx - 1);
+    updateTab(activeTab.id, (t) => ({ ...t, histIdx: nextIdx }));
+    setInput(activeTab.cmdHistory[nextIdx]);
   };
 
   const handleHistoryDown = () => {
-    if (histIdx < 0) return;
-    const nextIdx = histIdx + 1;
-    if (nextIdx >= cmdHistory.length) {
-      setHistIdx(-1);
+    if (activeTab.histIdx < 0) return;
+    const nextIdx = activeTab.histIdx + 1;
+    if (nextIdx >= activeTab.cmdHistory.length) {
+      updateTab(activeTab.id, (t) => ({ ...t, histIdx: -1 }));
       setInput('');
     } else {
-      setHistIdx(nextIdx);
-      setInput(cmdHistory[nextIdx]);
+      updateTab(activeTab.id, (t) => ({ ...t, histIdx: nextIdx }));
+      setInput(activeTab.cmdHistory[nextIdx]);
     }
   };
 
+  const addTab = () => {
+    const next = createTab(tabs.length + 1, activeTab.cwd);
+    setTabs((prev) => [...prev, next]);
+    setActiveTabId(next.id);
+    setInput('');
+  };
+
+  const closeTab = (id: string) => {
+    setTabs((prev) => {
+      const remaining = prev.filter((t) => t.id !== id);
+      if (remaining.length === 0) {
+        const fresh = createTab(1, '/home/ubuntu');
+        setActiveTabId(fresh.id);
+        return [fresh];
+      }
+      if (activeTabId === id) {
+        setActiveTabId(remaining[remaining.length - 1].id);
+      }
+      return remaining;
+    });
+  };
+
+  const saveNano = () => {
+    if (!activeTab.nano) return;
+    const target = activeTab.nano.filePath;
+    const lastSlash = target.lastIndexOf('/');
+    const parent = lastSlash > 0 ? target.slice(0, lastSlash) : '/';
+    setVfs((prev) => writeFile(parent !== '/' ? mkdir(prev, parent, true) : prev, target, activeTab.nano!.content, false));
+    showToast(`nano: salvo em ${target}`);
+    updateTab(activeTab.id, (t) =>
+      t.nano ? { ...t, nano: { ...t.nano, status: `Gravado ${t.nano.content.split('\n').length} linhas em ${target}` } } : t,
+    );
+  };
+
   return (
-    <div
-      style={{
-        flex: 1,
-        display: 'flex',
-        flexDirection: 'column',
-        background: '#300A24',
-        color: '#F8F8F2',
-        minHeight: 0,
-      }}
-      onClick={() => inputRef.current?.focus()}
-    >
+    <div style={{ flex: 1, display: 'flex', flexDirection: 'column', background: '#300A24', color: '#F8F8F2', minHeight: 0 }}>
+      {/* Barra de Abas do Terminal */}
       <div
-        ref={scrollRef}
-        className="mono"
-        style={{
-          flex: 1,
-          overflowY: 'auto',
-          padding: 12,
-          fontSize: 12.5,
-          lineHeight: 1.45,
-          whiteSpace: 'pre-wrap',
-          wordBreak: 'break-word',
-        }}
-      >
-        {entries.map((entry) => (
-          <div key={entry.id} style={{ marginBottom: 8 }}>
-            {entry.prompt && (
-              <div>
-                <span style={{ color: '#8AE234', fontWeight: 700 }}>
-                  {entry.prompt.split(':')[0]}
-                </span>
-                <span style={{ color: '#fff' }}>:</span>
-                <span style={{ color: '#729FCF', fontWeight: 700 }}>
-                  {shortCwd}$
-                </span>{' '}
-                <span>{entry.command}</span>
-              </div>
-            )}
-            {entry.output && (
-              <div style={{ color: entry.isBanner ? '#FDE68A' : '#F3F4F6', marginTop: 2 }}>
-                {entry.output}
-              </div>
-            )}
-          </div>
-        ))}
-      </div>
-
-      {/* Barra Touch Linux para iPhone */}
-      <div
-        style={{
-          display: 'flex',
-          gap: 6,
-          overflowX: 'auto',
-          padding: '6px 8px',
-          background: '#220619',
-          borderTop: '1px solid rgba(255,255,255,0.12)',
-        }}
-        onClick={(e) => e.stopPropagation()}
-      >
-        {TOUCH_SHORTCUTS.map((sc) => (
-          <button
-            key={sc.label}
-            type="button"
-            className="mono"
-            style={{
-              padding: '5px 10px',
-              borderRadius: 8,
-              border: '1px solid rgba(255,255,255,0.18)',
-              background: 'rgba(255,255,255,0.08)',
-              color: '#fff',
-              fontSize: 12,
-              flexShrink: 0,
-            }}
-            onClick={() => {
-              if (sc.action === 'tab') handleTab();
-              else if (sc.action === 'up') handleHistoryUp();
-              else if (sc.action === 'down') handleHistoryDown();
-              else if (sc.insert === 'neofetch' || sc.insert === 'ls -la' || sc.insert === 'clear') {
-                runCommand(sc.insert);
-              } else if (sc.insert) {
-                setInput((v) => v + sc.insert);
-              }
-              inputRef.current?.focus();
-            }}
-          >
-            {sc.label}
-          </button>
-        ))}
-      </div>
-
-      <form
-        onSubmit={(e) => {
-          e.preventDefault();
-          runCommand(input);
-        }}
         style={{
           display: 'flex',
           alignItems: 'center',
-          gap: 6,
-          padding: '8px 10px',
-          background: '#200517',
-          borderTop: '1px solid rgba(255,255,255,0.12)',
+          gap: 4,
+          padding: '4px 8px 0',
+          background: '#1E0616',
+          borderBottom: '1px solid rgba(255,255,255,0.12)',
+          overflowX: 'auto',
+          flexShrink: 0,
         }}
       >
-        <span className="mono" style={{ color: '#8AE234', fontSize: 13, fontWeight: 700, flexShrink: 0 }}>
-          {shortCwd}$
-        </span>
-        <input
-          ref={inputRef}
-          className="mono"
-          value={input}
-          onChange={(e) => setInput(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === 'Tab') {
-              e.preventDefault();
-              handleTab();
-            } else if (e.key === 'ArrowUp') {
-              e.preventDefault();
-              handleHistoryUp();
-            } else if (e.key === 'ArrowDown') {
-              e.preventDefault();
-              handleHistoryDown();
-            }
-          }}
-          placeholder="Digite um comando Linux..."
-          autoCapitalize="none"
-          autoCorrect="off"
-          spellCheck={false}
-          style={{
-            flex: 1,
-            background: 'transparent',
-            border: 'none',
-            outline: 'none',
-            color: '#fff',
-            fontSize: 16,
-          }}
-        />
+        {tabs.map((t) => {
+          const active = t.id === activeTab.id;
+          return (
+            <div
+              key={t.id}
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: 6,
+                padding: '5px 8px',
+                borderRadius: '8px 8px 0 0',
+                background: active ? '#300A24' : 'transparent',
+                borderTop: active ? '2px solid #E95420' : '2px solid transparent',
+                flexShrink: 0,
+              }}
+            >
+              <button
+                type="button"
+                onClick={() => setActiveTabId(t.id)}
+                className="mono"
+                style={{ background: 'transparent', border: 'none', color: active ? '#fff' : '#CBD5E1', fontSize: 11.5 }}
+              >
+                {t.nano ? `nano: ${t.nano.filePath.split('/').pop()}` : t.replLang ? `${t.replLang} REPL` : t.title}
+              </button>
+              {tabs.length > 1 && (
+                <button
+                  type="button"
+                  onClick={() => closeTab(t.id)}
+                  style={{ background: 'transparent', border: 'none', color: '#9CA3AF', padding: 1 }}
+                >
+                  <X size={11} />
+                </button>
+              )}
+            </div>
+          );
+        })}
         <button
-          type="submit"
-          style={{
-            padding: '6px 12px',
-            borderRadius: 8,
-            border: 'none',
-            background: 'var(--yaru-accent)',
-            color: '#fff',
-            fontWeight: 700,
-            fontSize: 12.5,
-          }}
+          type="button"
+          onClick={addTab}
+          style={{ background: 'transparent', border: 'none', color: '#E5E7EB', padding: 5, flexShrink: 0 }}
+          title="Nova aba do Terminal"
         >
-          Run
+          <Plus size={14} />
         </button>
-      </form>
+      </div>
+
+      {/* GNU nano inline mode */}
+      {activeTab.nano ? (
+        <div style={{ flex: 1, display: 'flex', flexDirection: 'column', minHeight: 0, background: '#111827' }}>
+          <div
+            className="mono"
+            style={{
+              display: 'flex',
+              justifyContent: 'space-between',
+              padding: '6px 10px',
+              background: '#E5E7EB',
+              color: '#111827',
+              fontSize: 12,
+              fontWeight: 700,
+            }}
+          >
+            <span>GNU nano 8.0</span>
+            <span>{activeTab.nano.filePath}</span>
+          </div>
+
+          <textarea
+            className="mono"
+            value={activeTab.nano.content}
+            onChange={(e) => {
+              const val = e.target.value;
+              updateTab(activeTab.id, (t) => (t.nano ? { ...t, nano: { ...t.nano, content: val, status: undefined } } : t));
+            }}
+            style={{
+              flex: 1,
+              background: '#111827',
+              color: '#F8FAFC',
+              border: 'none',
+              outline: 'none',
+              padding: 10,
+              fontSize: 16,
+              lineHeight: 1.45,
+              resize: 'none',
+            }}
+            autoCapitalize="none"
+            autoCorrect="off"
+            spellCheck={false}
+          />
+
+          {activeTab.nano.status && (
+            <div className="mono" style={{ textAlign: 'center', background: '#1E293B', color: '#86EFAC', padding: '4px 8px', fontSize: 11.5 }}>
+              [ {activeTab.nano.status} ]
+            </div>
+          )}
+
+          <div
+            className="mono"
+            style={{
+              display: 'flex',
+              gap: 8,
+              padding: '7px 10px',
+              background: '#1F2937',
+              borderTop: '1px solid #374151',
+              fontSize: 12,
+            }}
+          >
+            <button type="button" className="yaru-btn primary" style={{ flex: 1 }} onClick={saveNano}>
+              <Save size={13} /> ^O Salvar
+            </button>
+            <button
+              type="button"
+              className="yaru-btn"
+              style={{ flex: 1 }}
+              onClick={() => updateTab(activeTab.id, (t) => ({ ...t, nano: null }))}
+            >
+              <X size={13} /> ^X Sair
+            </button>
+          </div>
+        </div>
+      ) : (
+        <div
+          style={{ flex: 1, display: 'flex', flexDirection: 'column', minHeight: 0 }}
+          onClick={() => inputRef.current?.focus()}
+        >
+          <div
+            ref={scrollRef}
+            className="mono"
+            style={{
+              flex: 1,
+              overflowY: 'auto',
+              padding: 12,
+              fontSize: 12.5,
+              lineHeight: 1.45,
+              whiteSpace: 'pre-wrap',
+              wordBreak: 'break-word',
+            }}
+          >
+            {activeTab.entries.map((entry) => (
+              <div key={entry.id} style={{ marginBottom: 8 }}>
+                {entry.prompt && (
+                  <div>
+                    <span style={{ color: '#8AE234', fontWeight: 700 }}>{entry.prompt}</span>{' '}
+                    <span>{entry.command}</span>
+                  </div>
+                )}
+                {entry.output && (
+                  <div style={{ color: entry.isBanner ? '#FDE68A' : '#F3F4F6', marginTop: 2 }}>
+                    {entry.output}
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+
+          <div
+            style={{
+              display: 'flex',
+              gap: 6,
+              overflowX: 'auto',
+              padding: '6px 8px',
+              background: '#220619',
+              borderTop: '1px solid rgba(255,255,255,0.12)',
+            }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            {TOUCH_SHORTCUTS.map((sc) => (
+              <button
+                key={sc.label}
+                type="button"
+                className="mono"
+                style={{
+                  padding: '5px 10px',
+                  borderRadius: 8,
+                  border: '1px solid rgba(255,255,255,0.18)',
+                  background: 'rgba(255,255,255,0.08)',
+                  color: '#fff',
+                  fontSize: 12,
+                  flexShrink: 0,
+                }}
+                onClick={() => {
+                  if (sc.action === 'tab') handleTab();
+                  else if (sc.action === 'up') handleHistoryUp();
+                  else if (sc.action === 'down') handleHistoryDown();
+                  else if (sc.insert === 'neofetch' || sc.insert === 'ls -la' || sc.insert === 'clear') {
+                    runCommand(sc.insert);
+                  } else if (sc.insert) {
+                    setInput((v) => v + sc.insert);
+                  }
+                  inputRef.current?.focus();
+                }}
+              >
+                {sc.label}
+              </button>
+            ))}
+          </div>
+
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              runCommand(input);
+            }}
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: 6,
+              padding: '8px 10px',
+              background: '#200517',
+              borderTop: '1px solid rgba(255,255,255,0.12)',
+            }}
+          >
+            <span className="mono" style={{ color: '#8AE234', fontSize: 13, fontWeight: 700, flexShrink: 0 }}>
+              {activeTab.replLang ? promptText : `${shortCwd}$`}
+            </span>
+            <input
+              ref={inputRef}
+              className="mono"
+              value={input}
+              onChange={(e) => setInput(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Tab') {
+                  e.preventDefault();
+                  handleTab();
+                } else if (e.key === 'ArrowUp') {
+                  e.preventDefault();
+                  handleHistoryUp();
+                } else if (e.key === 'ArrowDown') {
+                  e.preventDefault();
+                  handleHistoryDown();
+                }
+              }}
+              placeholder={activeTab.replLang ? `Código ${activeTab.replLang} (exit para sair)...` : 'Digite um comando Linux...'}
+              autoCapitalize="none"
+              autoCorrect="off"
+              spellCheck={false}
+              style={{ flex: 1, background: 'transparent', border: 'none', outline: 'none', color: '#fff', fontSize: 16 }}
+            />
+            <button
+              type="submit"
+              style={{
+                background: '#E95420',
+                color: '#fff',
+                border: 'none',
+                borderRadius: 8,
+                padding: '6px 11px',
+                fontSize: 12,
+                fontWeight: 700,
+              }}
+            >
+              Run
+            </button>
+          </form>
+        </div>
+      )}
     </div>
   );
 }
