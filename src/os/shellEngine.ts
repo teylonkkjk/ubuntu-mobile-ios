@@ -17,6 +17,7 @@ import { runJavaScript, runPython, runSqlLocal } from './codeRunner';
 import { runGitCommand } from './gitEngine';
 import { LANGUAGE_CATALOG } from './remoteCompiler';
 import type { AppId } from './types';
+import { zipVfsPath } from './zipEngine';
 
 export interface ShellContext {
   vfs: VfsNode;
@@ -34,6 +35,7 @@ export type ShellSideEffect =
   | { type: 'runRemoteCode'; filePath: string; languageId: string; commandLabel: string }
   | { type: 'gitClone'; url: string; destDir: string }
   | { type: 'httpCurl'; url: string }
+  | { type: 'unzipFile'; zipPath: string; destDir: string }
   | { type: 'reboot' }
   | { type: 'lock' };
 
@@ -160,8 +162,8 @@ function runSingleCommand(
         '  Sistema & ISO Real  : neofetch, uname [-a], lsb_release, whoami, id, hostname, date, uptime, free, df, ps, env, history',
         '  Pacotes (1829 reais): dpkg -l [filtro], apt search <nome>, apt show <nome>, apt install <nome|code>, apt list',
         '  25+ Linguagens      : python3 [--real], node, ts-node, gcc, g++, javac, java, rustc, go, mcs, php, ruby, lua, swift, zig, perl, sqlite3, bash, langs',
-        '  Git, Web & Remoto   : git (init, clone, status, add, commit, log, diff, branch, checkout), curl <url>, ssh <user@host>',
-        '  Apps & Sistema      : firefox [url|arq], docs [arq], gallery [arq], code [arq], nano [arq], nautilus, ubuntu-installer, clear, reboot',
+        '  Git, Web & Arquivos : git (init, clone, status, add, commit, log, diff, branch, checkout), zip, unzip, curl <url>, ssh <user@host>',
+        '  Apps & Sistema      : firefox, docs, gallery, media, paint, postman/rest, remotepc, code, nautilus, ubuntu-installer, clear, reboot',
       );
       break;
 
@@ -810,6 +812,66 @@ function runSingleCommand(
       break;
     }
 
+    case 'zip': {
+      const nonFlags = rest.filter((a) => !a.startsWith('-'));
+      if (nonFlags.length < 2) {
+        outLines.push('uso: zip <arquivo.zip> <pasta_ou_arquivo>');
+      } else {
+        try {
+          const outZip = normalizePath(nonFlags[0].endsWith('.zip') ? nonFlags[0] : `${nonFlags[0]}.zip`, cwd);
+          const target = normalizePath(nonFlags[1], cwd);
+          const zRes = zipVfsPath(vfs, target, outZip);
+          vfs = zRes.vfs;
+          outLines.push(`zip: criado ${outZip} (${zRes.fileCount} arquivos, ${zRes.bytes} bytes)`);
+        } catch (err) {
+          outLines.push(err instanceof Error ? err.message : String(err));
+        }
+      }
+      break;
+    }
+
+    case 'unzip': {
+      const zipArg = rest.find((a) => !a.startsWith('-'));
+      if (!zipArg) {
+        outLines.push('uso: unzip <arquivo.zip> [pasta_destino]');
+      } else {
+        const zipPath = normalizePath(zipArg, cwd);
+        if (readFile(vfs, zipPath) === null) {
+          outLines.push(`unzip: arquivo não encontrado: ${zipArg}`);
+        } else {
+          const destArg = rest.filter((a) => !a.startsWith('-'))[1];
+          const destDir = destArg ? normalizePath(destArg, cwd) : cwd;
+          effects.push({ type: 'unzipFile', zipPath, destDir });
+          outLines.push(`Extraindo ${zipPath} em ${destDir}...`);
+        }
+      }
+      break;
+    }
+
+    case 'postman':
+    case 'rest':
+      effects.push({ type: 'openApp', appId: 'rest' });
+      outLines.push('Abrindo API Client (REST)...');
+      break;
+
+    case 'paint':
+      effects.push({ type: 'openApp', appId: 'paint' });
+      outLines.push('Abrindo Estúdio de Pintura...');
+      break;
+
+    case 'media':
+    case 'vlc': {
+      const target = rest[0] ? normalizePath(rest[0], cwd) : undefined;
+      effects.push({ type: 'openApp', appId: 'media', filePath: target });
+      outLines.push('Abrindo Player de Mídia...');
+      break;
+    }
+
+    case 'remotepc':
+      effects.push({ type: 'openApp', appId: 'remote' });
+      outLines.push('Abrindo Controlador de Notebook Remoto...');
+      break;
+
     case 'reboot':
     case 'poweroff':
       effects.push({ type: 'reboot' });
@@ -917,7 +979,7 @@ export function getAutocompleteSuggestions(
       'find', 'grep', 'echo', 'uname', 'lsb_release', 'neofetch', 'dpkg',
       'apt', 'python3', 'node', 'ts-node', 'gcc', 'g++', 'rustc', 'go',
       'javac', 'java', 'php', 'ruby', 'lua', 'swift', 'zig', 'perl',
-      'sqlite3', 'bash', 'langs', 'git', 'curl', 'ssh', 'firefox', 'docs', 'gallery', 'code', 'nautilus', 'ubuntu-installer', 'clear', 'help', 'reboot',
+      'sqlite3', 'bash', 'langs', 'git', 'zip', 'unzip', 'curl', 'ssh', 'remotepc', 'firefox', 'docs', 'gallery', 'media', 'paint', 'rest', 'code', 'nautilus', 'ubuntu-installer', 'clear', 'help', 'reboot',
     ];
     return builtins.filter((b) => b.startsWith(last));
   }

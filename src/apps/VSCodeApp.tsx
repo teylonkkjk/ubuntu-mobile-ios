@@ -7,6 +7,7 @@ import {
   Files,
   Folder,
   FolderPlus,
+  GitBranch,
   Play,
   Save,
   Search,
@@ -16,7 +17,7 @@ import {
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { type CodeRunResult, detectLanguage, executeCodeUniversal } from '../os/codeRunner';
-import { cloneGitHubRepo, runCurlHttp } from '../os/gitEngine';
+import { cloneGitHubRepo, findGitRoot, runCurlHttp, runGitCommand } from '../os/gitEngine';
 import { findLanguageByPath, LANGUAGE_CATALOG, type LanguageSpec } from '../os/remoteCompiler';
 import { executeShellLine } from '../os/shellEngine';
 import { useUbuntu } from '../os/useUbuntuStore';
@@ -132,6 +133,53 @@ function langLabel(lang: string, path: string): string {
   return 'Plain Text';
 }
 
+const KEYWORDS_REGEX =
+  /\b(def|class|return|if|elif|else|for|while|break|continue|pass|import|from|as|try|except|finally|raise|with|lambda|in|not|and|or|is|True|False|None|function|const|let|var|async|await|export|default|interface|type|new|throw|catch|switch|case|int|float|double|char|void|bool|string|struct|enum|public|private|static|package|func|fn|mut|pub|impl|match|use|SELECT|FROM|WHERE|CREATE|TABLE|INSERT|INTO|VALUES|UPDATE|DELETE|ORDER|BY|ASC|DESC|LIMIT|COUNT|SUM|AVG|echo)\b/;
+
+function highlightLine(line: string, lineKey: number): React.ReactNode {
+  const tokenRe =
+    /(#.*$|\/\/.*$|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`|\b\d+(?:\.\d+)?\b|\b[A-Za-z_]\w*(?=\s*\()|\b[A-Za-z_]\w*\b)/gm;
+  const parts: React.ReactNode[] = [];
+  let last = 0;
+  let m: RegExpExecArray | null;
+  let k = 0;
+  while ((m = tokenRe.exec(line)) !== null) {
+    if (m.index > last) {
+      parts.push(line.slice(last, m.index));
+    }
+    const tok = m[0];
+    let color = '#D4D4D4';
+    if (tok.startsWith('#') || tok.startsWith('//')) {
+      color = '#6A9955';
+    } else if (tok.startsWith('"') || tok.startsWith("'") || tok.startsWith('`')) {
+      color = '#CE9178';
+    } else if (/^\d/.test(tok)) {
+      color = '#B5CEA8';
+    } else if (KEYWORDS_REGEX.test(tok)) {
+      color = '#569CD6';
+    } else if (line[m.index + tok.length] === '(' || /^\s*\(/.test(line.slice(m.index + tok.length))) {
+      color = '#DCDCAA';
+    }
+    parts.push(
+      <span key={`${lineKey}_${k++}`} style={{ color }}>
+        {tok}
+      </span>,
+    );
+    last = m.index + tok.length;
+  }
+  if (last < line.length) parts.push(line.slice(last));
+  return parts.length ? parts : ' ';
+}
+
+function renderHighlightedCode(code: string): React.ReactNode {
+  const lines = code.split('\n');
+  return lines.map((line, i) => (
+    <div key={i} style={{ minHeight: 24 }}>
+      {highlightLine(line, i)}
+    </div>
+  ));
+}
+
 export function VSCodeApp({ initialPath }: { initialPath?: string }) {
   const {
     vfs,
@@ -152,7 +200,11 @@ export function VSCodeApp({ initialPath }: { initialPath?: string }) {
     [startFile]: readFile(vfs, startFile) ?? '',
   }));
   const [dirtyTabs, setDirtyTabs] = useState<Record<string, boolean>>({});
-  const [sidebarView, setSidebarView] = useState<'explorer' | 'search' | 'extensions' | null>(null);
+  const [sidebarView, setSidebarView] = useState<'explorer' | 'search' | 'git' | 'extensions' | null>(null);
+  const [gitRepoDir, setGitRepoDir] = useState('/home/ubuntu');
+  const [gitCommitMsg, setGitCommitMsg] = useState('');
+  const [gitBranchInput, setGitBranchInput] = useState('');
+  const [gitNotice, setGitNotice] = useState<string | null>(null);
   const [expandedDirs, setExpandedDirs] = useState<Record<string, boolean>>({
     '/home/ubuntu': true,
     '/home/ubuntu/Projetos': true,
@@ -177,6 +229,8 @@ export function VSCodeApp({ initialPath }: { initialPath?: string }) {
   const [cursorInfo, setCursorInfo] = useState({ line: 1, col: 1 });
 
   const editorRef = useRef<HTMLTextAreaElement | null>(null);
+  const highlightRef = useRef<HTMLPreElement | null>(null);
+  const gutterRef = useRef<HTMLDivElement | null>(null);
   const lastInitialRef = useRef<string | undefined>(initialPath);
 
   useEffect(() => {
@@ -786,6 +840,7 @@ export function VSCodeApp({ initialPath }: { initialPath?: string }) {
           {[
             { id: 'explorer' as const, icon: Files, label: 'Explorador' },
             { id: 'search' as const, icon: Search, label: 'Buscar' },
+            { id: 'git' as const, icon: GitBranch, label: 'Source Control (Git)' },
             { id: 'extensions' as const, icon: Blocks, label: 'Extensões' },
           ].map((btn) => {
             const Icon = btn.icon;
@@ -1003,6 +1058,238 @@ export function VSCodeApp({ initialPath }: { initialPath?: string }) {
               </div>
             )}
 
+            {sidebarView === 'git' && (() => {
+              const activeDir = activeTab.slice(0, activeTab.lastIndexOf('/')) || '/home/ubuntu';
+              const detectedRoot =
+                findGitRoot(vfs, activeDir) ??
+                findGitRoot(vfs, '/home/ubuntu/Projetos') ??
+                findGitRoot(vfs, gitRepoDir);
+              const gitStatus = detectedRoot
+                ? runGitCommand(['status'], vfs, detectedRoot, settings.userName).output
+                : '';
+              const gitDiff = detectedRoot
+                ? runGitCommand(['diff'], vfs, detectedRoot, settings.userName).output
+                : '';
+              const gitBranches = detectedRoot
+                ? runGitCommand(['branch'], vfs, detectedRoot, settings.userName).output.split('\n')
+                : [];
+              const gitLog = detectedRoot
+                ? runGitCommand(['log'], vfs, detectedRoot, settings.userName).output
+                : '';
+
+              return (
+                <div style={{ flex: 1, display: 'flex', flexDirection: 'column', padding: 8, gap: 8, overflowY: 'auto' }}>
+                  <div style={{ fontSize: 11, fontWeight: 700, color: '#BBBBBB' }}>
+                    SOURCE CONTROL (GIT)
+                  </div>
+                  {!detectedRoot ? (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                      <div style={{ fontSize: 12, color: '#9CA3AF' }}>
+                        Nenhum repositório Git ativo nesta pasta.
+                      </div>
+                      <input
+                        value={gitRepoDir}
+                        onChange={(e) => setGitRepoDir(e.target.value)}
+                        style={{
+                          background: '#3C3C3C',
+                          color: '#fff',
+                          border: '1px solid #444',
+                          borderRadius: 4,
+                          padding: '5px 7px',
+                          fontSize: 16,
+                        }}
+                      />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const res = runGitCommand(['init'], vfs, gitRepoDir || '/home/ubuntu', settings.userName);
+                          setVfs(res.vfs);
+                          setGitNotice(res.output);
+                        }}
+                        style={{
+                          background: '#007ACC',
+                          color: '#fff',
+                          border: 'none',
+                          borderRadius: 4,
+                          padding: '7px 10px',
+                          fontSize: 12.5,
+                          fontWeight: 700,
+                          cursor: 'pointer',
+                        }}
+                      >
+                        Inicializar Git (git init)
+                      </button>
+                    </div>
+                  ) : (
+                    <>
+                      <div className="mono" style={{ fontSize: 11, color: '#60A5FA' }}>
+                        Repo: {detectedRoot}
+                      </div>
+                      <input
+                        value={gitCommitMsg}
+                        onChange={(e) => setGitCommitMsg(e.target.value)}
+                        placeholder="Mensagem do commit..."
+                        style={{
+                          background: '#3C3C3C',
+                          color: '#fff',
+                          border: '1px solid #444',
+                          borderRadius: 4,
+                          padding: '6px 8px',
+                          fontSize: 16,
+                        }}
+                      />
+                      <div style={{ display: 'flex', gap: 6 }}>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const res = runGitCommand(['add', '.'], vfs, detectedRoot, settings.userName);
+                            setVfs(res.vfs);
+                            setGitNotice('Todos os arquivos preparados (git add .).');
+                          }}
+                          style={{
+                            flex: 1,
+                            background: '#323233',
+                            color: '#fff',
+                            border: '1px solid #555',
+                            borderRadius: 4,
+                            padding: '6px 8px',
+                            fontSize: 11.5,
+                            cursor: 'pointer',
+                          }}
+                        >
+                          Stage All
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const staged = runGitCommand(['add', '.'], vfs, detectedRoot, settings.userName);
+                            const committed = runGitCommand(
+                              ['commit', '-m', gitCommitMsg || 'Atualização VS Code'],
+                              staged.vfs,
+                              detectedRoot,
+                              settings.userName,
+                            );
+                            setVfs(committed.vfs);
+                            setGitCommitMsg('');
+                            setGitNotice(committed.output);
+                          }}
+                          style={{
+                            flex: 1,
+                            background: '#16A34A',
+                            color: '#fff',
+                            border: 'none',
+                            borderRadius: 4,
+                            padding: '6px 8px',
+                            fontSize: 11.5,
+                            fontWeight: 700,
+                            cursor: 'pointer',
+                          }}
+                        >
+                          Commit
+                        </button>
+                      </div>
+
+                      {gitNotice && (
+                        <div className="mono" style={{ fontSize: 11, color: '#86EFAC', background: '#18181B', padding: 6, borderRadius: 4 }}>
+                          {gitNotice}
+                        </div>
+                      )}
+
+                      <div className="mono" style={{ fontSize: 11, color: '#D4D4D4', background: '#1E1E1E', padding: 6, borderRadius: 4, whiteSpace: 'pre-wrap' }}>
+                        {gitStatus}
+                      </div>
+
+                      <div style={{ display: 'flex', gap: 4 }}>
+                        <input
+                          value={gitBranchInput}
+                          onChange={(e) => setGitBranchInput(e.target.value)}
+                          placeholder="Nova branch..."
+                          style={{
+                            flex: 1,
+                            minWidth: 0,
+                            background: '#3C3C3C',
+                            color: '#fff',
+                            border: '1px solid #444',
+                            borderRadius: 4,
+                            padding: '4px 6px',
+                            fontSize: 16,
+                          }}
+                        />
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (!gitBranchInput.trim()) return;
+                            const res = runGitCommand(
+                              ['checkout', '-b', gitBranchInput.trim()],
+                              vfs,
+                              detectedRoot,
+                              settings.userName,
+                            );
+                            setVfs(res.vfs);
+                            setGitBranchInput('');
+                            setGitNotice(res.output);
+                          }}
+                          style={{ background: '#007ACC', color: '#fff', border: 'none', borderRadius: 4, padding: '0 8px', fontSize: 11.5 }}
+                        >
+                          Criar
+                        </button>
+                      </div>
+
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
+                        {gitBranches.map((rawB) => {
+                          const isCurrent = rawB.startsWith('* ');
+                          const name = rawB.replace(/^\*?\s+/, '').trim();
+                          if (!name) return null;
+                          return (
+                            <button
+                              key={name}
+                              type="button"
+                              onClick={() => {
+                                const res = runGitCommand(['checkout', name], vfs, detectedRoot, settings.userName);
+                                setVfs(res.vfs);
+                                setGitNotice(res.output);
+                              }}
+                              style={{
+                                background: isCurrent ? '#007ACC' : '#2D2D30',
+                                color: '#fff',
+                                border: '1px solid #444',
+                                borderRadius: 4,
+                                padding: '3px 7px',
+                                fontSize: 11,
+                              }}
+                            >
+                              {isCurrent ? `* ${name}` : name}
+                            </button>
+                          );
+                        })}
+                      </div>
+
+                      {gitDiff && !gitDiff.startsWith('(sem diferenças') && (
+                        <div className="mono" style={{ fontSize: 10.5, background: '#181818', padding: 6, borderRadius: 4, whiteSpace: 'pre-wrap' }}>
+                          {gitDiff.split('\n').map((ln, idx) => (
+                            <div
+                              key={idx}
+                              style={{
+                                color: ln.startsWith('+ ') ? '#86EFAC' : ln.startsWith('- ') ? '#FCA5A5' : '#9CA3AF',
+                              }}
+                            >
+                              {ln}
+                            </div>
+                          ))}
+                        </div>
+                      )}
+
+                      {gitLog && !gitLog.startsWith('fatal:') && (
+                        <div className="mono" style={{ fontSize: 10.5, color: '#9CA3AF', whiteSpace: 'pre-wrap' }}>
+                          {gitLog}
+                        </div>
+                      )}
+                    </>
+                  )}
+                </div>
+              );
+            })()}
+
             {sidebarView === 'extensions' && (
               <div style={{ flex: 1, display: 'flex', flexDirection: 'column', padding: 8, gap: 8, overflowY: 'auto' }}>
                 <div style={{ fontSize: 11, fontWeight: 700, color: '#BBBBBB' }}>EXTENSÕES INSTALADAS</div>
@@ -1091,9 +1378,10 @@ export function VSCodeApp({ initialPath }: { initialPath?: string }) {
             ))}
           </div>
 
-          {/* Gutter de Linhas + Textarea */}
+          {/* Gutter de Linhas + Highlight Overlay + Textarea */}
           <div style={{ flex: 1, display: 'flex', minHeight: 0, overflow: 'hidden' }}>
             <div
+              ref={gutterRef}
               className="mono"
               style={{
                 width: 34,
@@ -1114,31 +1402,98 @@ export function VSCodeApp({ initialPath }: { initialPath?: string }) {
               ))}
             </div>
 
-            <textarea
-              ref={editorRef}
-              className="mono"
-              value={currentCode}
-              onChange={(e) => {
-                handleCodeChange(e.target.value);
-                updateCursor();
-              }}
-              onClick={updateCursor}
-              onKeyUp={updateCursor}
-              spellCheck={false}
-              autoCapitalize="off"
-              autoCorrect="off"
-              style={{
-                flex: 1,
-                border: 'none',
-                outline: 'none',
-                resize: 'none',
-                padding: '10px 10px',
-                background: '#1E1E1E',
-                color: '#D4D4D4',
-                fontSize: 16,
-                lineHeight: '24px',
-              }}
-            />
+            <div style={{ flex: 1, position: 'relative', minWidth: 0, minHeight: 0, background: '#1E1E1E', overflow: 'hidden' }}>
+              <pre
+                ref={highlightRef}
+                aria-hidden="true"
+                className="mono"
+                style={{
+                  position: 'absolute',
+                  inset: 0,
+                  margin: 0,
+                  padding: '10px 10px',
+                  fontSize: 16,
+                  lineHeight: '24px',
+                  whiteSpace: 'pre',
+                  tabSize: 4,
+                  overflow: 'hidden',
+                  pointerEvents: 'none',
+                  color: '#D4D4D4',
+                }}
+              >
+                {renderHighlightedCode(currentCode)}
+              </pre>
+
+              <textarea
+                ref={editorRef}
+                className="mono"
+                value={currentCode}
+                wrap="off"
+                onChange={(e) => {
+                  handleCodeChange(e.target.value);
+                  updateCursor();
+                }}
+                onScroll={() => {
+                  if (!editorRef.current) return;
+                  if (highlightRef.current) {
+                    highlightRef.current.scrollTop = editorRef.current.scrollTop;
+                    highlightRef.current.scrollLeft = editorRef.current.scrollLeft;
+                  }
+                  if (gutterRef.current) {
+                    gutterRef.current.scrollTop = editorRef.current.scrollTop;
+                  }
+                }}
+                onKeyDown={(e) => {
+                  const el = editorRef.current;
+                  if (!el) return;
+                  if (e.key === 'Tab') {
+                    e.preventDefault();
+                    insertSymbol('    ');
+                  } else if (e.key === 'Enter') {
+                    const start = el.selectionStart ?? currentCode.length;
+                    const end = el.selectionEnd ?? currentCode.length;
+                    const lineStart = currentCode.lastIndexOf('\n', start - 1) + 1;
+                    const currentLineBeforeCursor = currentCode.slice(lineStart, start);
+                    const baseIndent = currentLineBeforeCursor.match(/^[\t ]*/)?.[0] ?? '';
+                    const extra = /[:{]\s*$/.test(currentLineBeforeCursor) ? '    ' : '';
+                    if (baseIndent || extra) {
+                      e.preventDefault();
+                      const insertion = `\n${baseIndent}${extra}`;
+                      const next = currentCode.slice(0, start) + insertion + currentCode.slice(end);
+                      handleCodeChange(next);
+                      const nextPos = start + insertion.length;
+                      window.requestAnimationFrame(() => {
+                        el.focus();
+                        el.setSelectionRange(nextPos, nextPos);
+                        updateCursor();
+                      });
+                    }
+                  }
+                }}
+                onClick={updateCursor}
+                onKeyUp={updateCursor}
+                spellCheck={false}
+                autoCapitalize="off"
+                autoCorrect="off"
+                style={{
+                  position: 'relative',
+                  width: '100%',
+                  height: '100%',
+                  border: 'none',
+                  outline: 'none',
+                  resize: 'none',
+                  padding: '10px 10px',
+                  background: 'transparent',
+                  color: 'transparent',
+                  caretColor: '#FFFFFF',
+                  fontSize: 16,
+                  lineHeight: '24px',
+                  whiteSpace: 'pre',
+                  tabSize: 4,
+                  boxSizing: 'border-box',
+                }}
+              />
+            </div>
           </div>
         </div>
       </div>

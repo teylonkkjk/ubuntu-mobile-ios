@@ -8,9 +8,13 @@ import {
   Globe,
   HardDrive,
   Image as ImageIcon,
+  Monitor,
+  Music,
   Package,
+  Palette,
   Plus,
   Search,
+  Send,
   Server,
   Trash2,
 } from 'lucide-react';
@@ -330,6 +334,78 @@ export function SoftwareApp() {
                 </div>
               </div>
               <button type="button" className="yaru-btn" onClick={() => openApp('ssh')}>
+                Abrir
+              </button>
+            </div>
+
+            <div
+              className="yaru-card"
+              style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                <div style={{ width: 38, height: 38, borderRadius: 10, background: 'linear-gradient(135deg, #6366F1, #3730A3)', display: 'grid', placeItems: 'center', flexShrink: 0 }}>
+                  <Monitor size={20} color="#fff" />
+                </div>
+                <div>
+                  <strong style={{ fontSize: 14 }}>PC Remoto (Controlador Notebook)</strong>
+                  <div style={{ fontSize: 11.5, color: '#93C5FD' }}>Tela ao vivo, mouse/teclado, energia, WoL e PowerShell</div>
+                </div>
+              </div>
+              <button type="button" className="yaru-btn primary" onClick={() => openApp('remote')}>
+                Abrir
+              </button>
+            </div>
+
+            <div
+              className="yaru-card"
+              style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                <div style={{ width: 38, height: 38, borderRadius: 10, background: 'linear-gradient(135deg, #3B82F6, #1E40AF)', display: 'grid', placeItems: 'center', flexShrink: 0 }}>
+                  <Send size={20} color="#fff" />
+                </div>
+                <div>
+                  <strong style={{ fontSize: 14 }}>API Client (REST)</strong>
+                  <div style={{ fontSize: 11.5, color: '#22C55E' }}>GET, POST, PUT, DELETE estilo Postman/Insomnia</div>
+                </div>
+              </div>
+              <button type="button" className="yaru-btn" onClick={() => openApp('rest')}>
+                Abrir
+              </button>
+            </div>
+
+            <div
+              className="yaru-card"
+              style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                <div style={{ width: 38, height: 38, borderRadius: 10, background: 'linear-gradient(135deg, #F97316, #C2410C)', display: 'grid', placeItems: 'center', flexShrink: 0 }}>
+                  <Music size={20} color="#fff" />
+                </div>
+                <div>
+                  <strong style={{ fontSize: 14 }}>Player de Mídia</strong>
+                  <div style={{ fontSize: 11.5, color: '#22C55E' }}>Áudios MP3/WAV e Vídeos MP4 do aparelho</div>
+                </div>
+              </div>
+              <button type="button" className="yaru-btn" onClick={() => openApp('media')}>
+                Abrir
+              </button>
+            </div>
+
+            <div
+              className="yaru-card"
+              style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                <div style={{ width: 38, height: 38, borderRadius: 10, background: 'linear-gradient(135deg, #EC4899, #9D174D)', display: 'grid', placeItems: 'center', flexShrink: 0 }}>
+                  <Palette size={20} color="#fff" />
+                </div>
+                <div>
+                  <strong style={{ fontSize: 14 }}>Pintura (Canvas Studio)</strong>
+                  <div style={{ fontSize: 11.5, color: '#22C55E' }}>Desenhe, salve PNG e defina como papel de parede</div>
+                </div>
+              </div>
+              <button type="button" className="yaru-btn" onClick={() => openApp('paint')}>
                 Abrir
               </button>
             </div>

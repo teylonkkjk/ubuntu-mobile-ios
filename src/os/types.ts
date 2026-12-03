@@ -35,6 +35,10 @@ export type AppId =
   | 'docs'
   | 'gallery'
   | 'ssh'
+  | 'rest'
+  | 'media'
+  | 'paint'
+  | 'remote'
   | 'terminal'
   | 'files'
   | 'editor'
@@ -66,4 +70,5 @@ export interface UbuntuSettings {
   showGrubMenu: boolean;
   isSystemInstalled: boolean;
   systemLanguage: string;
+  customWallpaperSrc: string | null;
 }

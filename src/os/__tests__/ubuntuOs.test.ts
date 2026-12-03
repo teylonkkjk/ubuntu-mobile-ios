@@ -3,6 +3,7 @@ import { evaluateSheetFormula } from '../../apps/DocsApp';
 import { executeCodeUniversal, runCodeSource, runJavaScript, runPython, runSqlLocal } from '../codeRunner';
 import { findLanguageByPath, LANGUAGE_CATALOG } from '../remoteCompiler';
 import { executeShellLine, getAutocompleteSuggestions } from '../shellEngine';
+import { createZipArchive, extractZipArchive, unzipVfsFile, zipVfsPath } from '../zipEngine';
 import {
   createInitialVfs,
   ISO_DATA,
@@ -472,5 +473,52 @@ SELECT COUNT(*) AS qtd FROM devs;
     expect(evaluateSheetFormula('=MIN(B2:B4)', grid)).toBe('10');
     expect(evaluateSheetFormula('=MAX(B2:B4)', grid)).toBe('30');
     expect(evaluateSheetFormula('=B2*2+10', grid)).toBe('30');
+  });
+
+  it('creates and extracts ZIP archives in VFS and dispatches new app shell commands', async () => {
+    const sampleData = new TextEncoder().encode('Ubuntu 26.04 Mobile ZIP');
+    const zipBytes = createZipArchive([{ path: 'hello.txt', data: sampleData }]);
+    const extracted = await extractZipArchive(zipBytes);
+    expect(extracted.length).toBe(1);
+    expect(extracted[0].path).toBe('hello.txt');
+    expect(new TextDecoder().decode(extracted[0].data)).toBe('Ubuntu 26.04 Mobile ZIP');
+
+    let vfs = createInitialVfs();
+    const zRes = zipVfsPath(vfs, '/home/ubuntu/Projetos', '/home/ubuntu/projetos.zip');
+    expect(zRes.fileCount).toBeGreaterThanOrEqual(3);
+    expect(readFile(zRes.vfs, '/home/ubuntu/projetos.zip')).toContain('data:application/zip;base64,');
+
+    const uRes = await unzipVfsFile(zRes.vfs, '/home/ubuntu/projetos.zip', '/home/ubuntu/extraido');
+    expect(uRes.extracted.length).toBe(zRes.fileCount);
+    expect(readFile(uRes.vfs, '/home/ubuntu/extraido/Projetos/app.js')).toContain('Node.js');
+
+    const ctx = {
+      vfs: zRes.vfs,
+      cwd: '/home/ubuntu',
+      userName: 'ubuntu',
+      hostname: 'ubuntu-iphone',
+      history: [],
+      installedExtra: [],
+      uptimeSec: 120,
+    };
+
+    const shellZip = executeShellLine('zip pacote.zip Documentos', ctx);
+    expect(shellZip.output).toContain('zip: criado /home/ubuntu/pacote.zip');
+
+    const shellUnzip = executeShellLine('unzip projetos.zip /home/ubuntu/out', ctx);
+    expect(shellUnzip.effects).toContainEqual({
+      type: 'unzipFile',
+      zipPath: '/home/ubuntu/projetos.zip',
+      destDir: '/home/ubuntu/out',
+    });
+
+    expect(executeShellLine('remotepc', ctx).effects).toContainEqual({ type: 'openApp', appId: 'remote' });
+    expect(executeShellLine('rest', ctx).effects).toContainEqual({ type: 'openApp', appId: 'rest' });
+    expect(executeShellLine('paint', ctx).effects).toContainEqual({ type: 'openApp', appId: 'paint' });
+    expect(executeShellLine('media', ctx).effects).toContainEqual({
+      type: 'openApp',
+      appId: 'media',
+      filePath: undefined,
+    });
   });
 });

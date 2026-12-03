@@ -20,6 +20,7 @@ import {
 import { useRef, useState } from 'react';
 import { useUbuntu } from '../os/useUbuntuStore';
 import { getNode, listDir, mkdir, normalizePath, readFile, removeNode, writeFile, type VfsNode } from '../os/vfs';
+import { unzipVfsFile, zipVfsPath } from '../os/zipEngine';
 
 interface DebPackageInfo {
   package: string;
@@ -30,7 +31,7 @@ interface DebPackageInfo {
   description: string;
 }
 
-const MAX_BINARY_IMPORT_BYTES = 2 * 1024 * 1024;
+const MAX_BINARY_IMPORT_BYTES = 12 * 1024 * 1024;
 
 function parseDebMeta(fileName: string, rawContent: string): DebPackageInfo {
   try {
@@ -150,7 +151,7 @@ export function FilesApp({ initialPath }: { initialPath?: string }) {
         /\.(png|jpe?g|webp|gif|pdf)$/i.test(file.name);
 
       if (isBinary && file.size > MAX_BINARY_IMPORT_BYTES) {
-        flashMsg(`${file.name}: limite máximo de 2 MB para importação binária.`);
+        flashMsg(`${file.name}: limite máximo de 12 MB para importação binária.`);
         return;
       }
 
@@ -465,8 +466,10 @@ export function FilesApp({ initialPath }: { initialPath?: string }) {
             const lower = item.name.toLowerCase();
             const isCode = /\.(py|js|ts|c|cpp|java|go|rs|php|rb|lua|sql|sh|json|md|txt|html)$/i.test(lower);
             const isDeb = lower.endsWith('.deb');
+            const isZip = lower.endsWith('.zip');
             const isHtml = /\.(html|htm)$/i.test(lower);
             const isMediaOrPdf = /\.(png|jpe?g|webp|gif|svg|pdf)$/i.test(lower);
+            const isAudioVideo = /\.(mp3|wav|m4a|ogg|aac|mp4|mov|webm)$/i.test(lower);
             const isDocOrSheet = /\.(csv|md)$/i.test(lower);
 
             return (
@@ -482,6 +485,15 @@ export function FilesApp({ initialPath }: { initialPath?: string }) {
                       setPath(fullPath);
                     } else if (isDeb) {
                       setDebPreview(parseDebMeta(item.name, readFile(vfs, fullPath) ?? ''));
+                    } else if (isZip) {
+                      void unzipVfsFile(vfs, fullPath, path)
+                        .then((res) => {
+                          setVfs(res.vfs);
+                          flashMsg(`Extraído(s) ${res.extracted.length} arquivo(s) de ${item.name}!`);
+                        })
+                        .catch((err) => flashMsg(err instanceof Error ? err.message : String(err)));
+                    } else if (isAudioVideo) {
+                      openApp('media', fullPath);
                     } else if (isMediaOrPdf) {
                       openApp('gallery', fullPath);
                     } else if (lower.endsWith('.csv')) {
@@ -493,7 +505,7 @@ export function FilesApp({ initialPath }: { initialPath?: string }) {
                 >
                   {item.type === 'dir' ? (
                     <Folder size={22} color="#E95420" fill="#E9542033" />
-                  ) : isDeb ? (
+                  ) : isDeb || isZip ? (
                     <Package size={21} color="#F59E0B" />
                   ) : isMediaOrPdf ? (
                     <ImageIcon size={21} color="#A855F7" />
@@ -511,6 +523,45 @@ export function FilesApp({ initialPath }: { initialPath?: string }) {
                     </div>
                   </div>
                 </div>
+
+                {item.type === 'dir' && path.startsWith('/home/ubuntu') && (
+                  <button
+                    type="button"
+                    className="yaru-btn"
+                    style={{ padding: '5px 7px', fontSize: 11 }}
+                    onClick={() => {
+                      try {
+                        const outZip = normalizePath(`${item.name}.zip`, path);
+                        const res = zipVfsPath(vfs, fullPath, outZip);
+                        setVfs(res.vfs);
+                        flashMsg(`Compactado ${res.fileCount} arquivo(s) -> ${item.name}.zip`);
+                      } catch (err) {
+                        flashMsg(err instanceof Error ? err.message : String(err));
+                      }
+                    }}
+                    title="Compactar pasta em ZIP"
+                  >
+                    ZIP
+                  </button>
+                )}
+
+                {item.type === 'file' && isZip && (
+                  <button
+                    type="button"
+                    className="yaru-btn primary"
+                    style={{ padding: '5px 7px', fontSize: 11 }}
+                    onClick={() => {
+                      void unzipVfsFile(vfs, fullPath, path)
+                        .then((res) => {
+                          setVfs(res.vfs);
+                          flashMsg(`Extraído(s) ${res.extracted.length} arquivo(s)!`);
+                        })
+                        .catch((err) => flashMsg(err instanceof Error ? err.message : String(err)));
+                    }}
+                  >
+                    Extrair
+                  </button>
+                )}
 
                 {item.type === 'file' && isHtml && (
                   <button

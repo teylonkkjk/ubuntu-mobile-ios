@@ -6,6 +6,7 @@ import {
   Calculator,
   Calendar,
   Code2,
+  Columns2,
   Download,
   FileCode2,
   Folder,
@@ -15,9 +16,13 @@ import {
   LayoutGrid,
   Lock,
   Minus,
+  Monitor,
   Moon,
+  Music,
+  Palette,
   Power,
   RotateCcw,
+  Send,
   Server,
   Settings,
   ShoppingBag,
@@ -37,8 +42,12 @@ import { FilesApp } from '../apps/FilesApp';
 import { FirefoxApp } from '../apps/FirefoxApp';
 import { GalleryApp } from '../apps/GalleryApp';
 import { InstallerApp } from '../apps/InstallerApp';
+import { MediaPlayerApp } from '../apps/MediaPlayerApp';
 import { MonitorApp } from '../apps/MonitorApp';
 import { NotesApp } from '../apps/NotesApp';
+import { PaintApp } from '../apps/PaintApp';
+import { RemotePcApp } from '../apps/RemotePcApp';
+import { RestClientApp } from '../apps/RestClientApp';
 import { SettingsApp } from '../apps/SettingsApp';
 import { SoftwareApp } from '../apps/SoftwareApp';
 import { SshApp } from '../apps/SshApp';
@@ -46,7 +55,7 @@ import { TerminalApp } from '../apps/TerminalApp';
 import { VSCodeApp } from '../apps/VSCodeApp';
 import type { AppId } from '../os/types';
 import { useUbuntu, YARU_ACCENTS } from '../os/useUbuntuStore';
-import { ISO_DATA } from '../os/vfs';
+import { findNodes, ISO_DATA, readFile } from '../os/vfs';
 
 const APP_CATALOG: {
   id: AppId;
@@ -62,7 +71,11 @@ const APP_CATALOG: {
   { id: 'software', label: 'Central', bg: 'linear-gradient(135deg, #F59E0B, #D97706)', icon: ShoppingBag },
   { id: 'docs', label: 'Docs', bg: 'linear-gradient(135deg, #16A34A, #15803D)', icon: BookOpen },
   { id: 'gallery', label: 'Galeria', bg: 'linear-gradient(135deg, #A855F7, #7E22CE)', icon: ImageIcon },
+  { id: 'media', label: 'Mídia', bg: 'linear-gradient(135deg, #F97316, #C2410C)', icon: Music },
+  { id: 'paint', label: 'Pintura', bg: 'linear-gradient(135deg, #EC4899, #9D174D)', icon: Palette },
+  { id: 'rest', label: 'API Client', bg: 'linear-gradient(135deg, #3B82F6, #1E40AF)', icon: Send },
   { id: 'ssh', label: 'SSH', bg: 'linear-gradient(135deg, #0F766E, #115E59)', icon: Server },
+  { id: 'remote', label: 'PC Remoto', bg: 'linear-gradient(135deg, #6366F1, #3730A3)', icon: Monitor },
   { id: 'installer', label: 'Instalar', bg: 'linear-gradient(135deg, #E95420, #77216F)', icon: Download },
   { id: 'monitor', label: 'Monitor', bg: 'linear-gradient(135deg, #10B981, #047857)', icon: Activity },
   { id: 'settings', label: 'Ajustes', bg: 'linear-gradient(135deg, #64748B, #334155)', icon: Settings },
@@ -74,11 +87,14 @@ const DOCK_IDS: AppId[] = ['firefox', 'files', 'terminal', 'editor', 'software']
 
 export function DesktopShell() {
   const {
+    vfs,
     settings,
     updateSettings,
     isVsCodeInstalled,
     windows,
     activeWindowId,
+    splitWindowId,
+    toggleSplitView,
     overviewOpen,
     setOverviewOpen,
     drawerOpen,
@@ -97,6 +113,7 @@ export function DesktopShell() {
     new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }),
   );
   const [drawerFilter, setDrawerFilter] = useState('');
+  const [globalQuery, setGlobalQuery] = useState('');
   const [calendarOpen, setCalendarOpen] = useState(false);
 
   useEffect(() => {
@@ -113,6 +130,10 @@ export function DesktopShell() {
     ISO_DATA.wallpapers[0];
 
   const activeWindow = windows.find((w) => w.id === activeWindowId) || null;
+  const splitWindow =
+    splitWindowId && activeWindow && splitWindowId !== activeWindow.id
+      ? windows.find((w) => w.id === splitWindowId) || null
+      : null;
 
   const desktopApps = APP_CATALOG.filter((app) => {
     if (app.id === 'vscode') return isVsCodeInstalled;
@@ -123,7 +144,7 @@ export function DesktopShell() {
     (app) => app.id !== 'vscode' || isVsCodeInstalled,
   );
   const dockIds: AppId[] = isVsCodeInstalled
-    ? ['firefox', 'files', 'terminal', 'vscode', 'software']
+    ? ['firefox', 'files', 'terminal', 'vscode', 'remote']
     : DOCK_IDS;
 
   const renderAppContent = (appId: AppId, filePath?: string) => {
@@ -136,8 +157,16 @@ export function DesktopShell() {
         return <DocsApp initialPath={filePath} />;
       case 'gallery':
         return <GalleryApp initialPath={filePath} />;
+      case 'media':
+        return <MediaPlayerApp initialPath={filePath} />;
+      case 'paint':
+        return <PaintApp />;
+      case 'rest':
+        return <RestClientApp />;
       case 'ssh':
         return <SshApp initialPath={filePath} />;
+      case 'remote':
+        return <RemotePcApp />;
       case 'terminal':
         return <TerminalApp />;
       case 'files':
@@ -162,7 +191,7 @@ export function DesktopShell() {
   return (
     <div
       className="ubuntu-desktop"
-      style={{ backgroundImage: `url("${wallpaper.src}")` }}
+      style={{ backgroundImage: `url("${settings.customWallpaperSrc || wallpaper.src}")` }}
     >
       {settings.brightness < 100 && (
         <div
@@ -239,45 +268,84 @@ export function DesktopShell() {
           })}
         </div>
 
-        {/* Janela do App Ativo (Estilo Yaru Mobile) */}
+        {/* Janelas Ativas / Split View Yaru Mobile */}
         {activeWindow && (
-          <section className="app-window" aria-label={activeWindow.title}>
-            <div className="yaru-titlebar">
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
-                <span
-                  style={{
-                    width: 8,
-                    height: 8,
-                    borderRadius: '50%',
-                    background: 'var(--yaru-accent)',
-                    flexShrink: 0,
-                  }}
-                />
-                <span className="yaru-title">{activeWindow.title}</span>
-              </div>
-              <div className="yaru-win-btns">
-                <button
-                  type="button"
-                  className="yaru-win-btn"
-                  onClick={minimizeAll}
-                  title="Minimizar para Área de Trabalho"
-                >
-                  <Minus size={14} />
-                </button>
-                <button
-                  type="button"
-                  className="yaru-win-btn close"
-                  onClick={() => closeWindow(activeWindow.id)}
-                  title="Fechar aplicativo"
-                >
-                  <X size={14} />
-                </button>
-              </div>
-            </div>
+          <section
+            className="app-window"
+            aria-label={activeWindow.title}
+            style={
+              splitWindow
+                ? {
+                    display: 'grid',
+                    gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))',
+                    gap: 4,
+                    background: '#09090B',
+                  }
+                : undefined
+            }
+          >
+            {[activeWindow, ...(splitWindow ? [splitWindow] : [])].map((win) => (
+              <div
+                key={win.id}
+                style={{
+                  flex: 1,
+                  display: 'flex',
+                  flexDirection: 'column',
+                  minWidth: 0,
+                  minHeight: 0,
+                  background: 'var(--yaru-bg)',
+                  overflow: 'hidden',
+                }}
+              >
+                <div className="yaru-titlebar">
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
+                    <span
+                      style={{
+                        width: 8,
+                        height: 8,
+                        borderRadius: '50%',
+                        background: 'var(--yaru-accent)',
+                        flexShrink: 0,
+                      }}
+                    />
+                    <span className="yaru-title">{win.title}</span>
+                  </div>
+                  <div className="yaru-win-btns">
+                    {windows.length >= 2 && win.id === activeWindow.id && (
+                      <button
+                        type="button"
+                        className="yaru-win-btn"
+                        onClick={toggleSplitView}
+                        title={splitWindow ? 'Sair da Tela Dividida' : 'Dividir Tela com outro App'}
+                        style={splitWindow ? { color: 'var(--yaru-accent)' } : undefined}
+                      >
+                        <Columns2 size={13} />
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      className="yaru-win-btn"
+                      onClick={minimizeAll}
+                      title="Minimizar para Área de Trabalho"
+                    >
+                      <Minus size={14} />
+                    </button>
+                    <button
+                      type="button"
+                      className="yaru-win-btn close"
+                      onClick={() => closeWindow(win.id)}
+                      title="Fechar aplicativo"
+                    >
+                      <X size={14} />
+                    </button>
+                  </div>
+                </div>
 
-            <div className="app-body">
-              {renderAppContent(activeWindow.appId, activeWindow.filePath)}
-            </div>
+                <div className="app-body">
+                  {renderAppContent(win.appId, win.filePath)}
+                </div>
+              </div>
+            ))}
           </section>
         )}
       </main>
@@ -486,72 +554,178 @@ export function DesktopShell() {
         </div>
       )}
 
-      {/* Overlay: Multitarefa / Atividades */}
-      {overviewOpen && (
-        <div
-          className="overlay-backdrop"
-          onClick={() => setOverviewOpen(false)}
-          style={{ gap: 14 }}
-        >
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <h3 style={{ margin: 0, fontSize: 18 }}>Atividades • Janelas ({windows.length})</h3>
-            <button type="button" className="yaru-btn" onClick={minimizeAll}>
-              Mostrar Desktop
-            </button>
-          </div>
+      {/* Overlay: Multitarefa / Atividades + Busca Global GNOME */}
+      {overviewOpen && (() => {
+        const gq = globalQuery.trim().toLowerCase();
+        let calcPreview: string | null = null;
+        if (gq && /^[0-9+\-*/().\s]+$/.test(gq) && /[+\-*/]/.test(gq)) {
+          try {
+            const val = Function(`"use strict"; return (${gq});`)();
+            if (typeof val === 'number' && Number.isFinite(val)) calcPreview = String(val);
+          } catch {}
+        }
+        const matchedApps = gq
+          ? drawerApps.filter((a) => a.label.toLowerCase().includes(gq))
+          : [];
+        const matchedFiles = gq
+          ? findNodes(vfs, '/home/ubuntu')
+              .filter(
+                (p) =>
+                  p !== '/home/ubuntu' &&
+                  p.toLowerCase().includes(gq) &&
+                  readFile(vfs, p) !== null,
+              )
+              .slice(0, 6)
+          : [];
+        const matchedPkgs = gq
+          ? ISO_DATA.packages.filter((p) => p.name.toLowerCase().includes(gq)).slice(0, 5)
+          : [];
 
-          {windows.length === 0 ? (
-            <div style={{ margin: 'auto', textAlign: 'center', color: '#D1D5DB', fontSize: 14 }}>
-              Nenhum aplicativo aberto no momento. Toque no Dock abaixo para abrir.
+        return (
+          <div
+            className="overlay-backdrop"
+            onClick={() => setOverviewOpen(false)}
+            style={{ gap: 12 }}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <h3 style={{ margin: 0, fontSize: 18 }}>Atividades • Janelas ({windows.length})</h3>
+              <button type="button" className="yaru-btn" onClick={minimizeAll}>
+                Mostrar Desktop
+              </button>
             </div>
-          ) : (
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-              {windows.map((w) => {
-                const app = APP_CATALOG.find((a) => a.id === w.appId)!;
-                const Icon = app.icon;
-                return (
-                  <div
-                    key={w.id}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      focusWindow(w.id);
-                    }}
-                    style={{
-                      background: '#27272D',
-                      border:
-                        activeWindowId === w.id
-                          ? '2px solid var(--yaru-accent)'
-                          : '1px solid rgba(255,255,255,0.16)',
-                      borderRadius: 16,
-                      padding: 14,
-                      display: 'flex',
-                      flexDirection: 'column',
-                      gap: 10,
-                    }}
-                  >
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                      <div className="app-tile" style={{ width: 38, height: 38, background: app.bg }}>
-                        <Icon size={18} color="#fff" />
-                      </div>
+
+            <input
+              className="yaru-input"
+              placeholder="Busca Global GNOME (apps, arquivos, pacotes ou 1250*0.15)..."
+              value={globalQuery}
+              onChange={(e) => setGlobalQuery(e.target.value)}
+              onClick={(e) => e.stopPropagation()}
+              style={{
+                background: 'rgba(255,255,255,0.12)',
+                color: '#fff',
+                borderColor: 'rgba(255,255,255,0.22)',
+                fontSize: 16,
+              }}
+            />
+
+            {gq ? (
+              <div
+                onClick={(e) => e.stopPropagation()}
+                style={{ flex: 1, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 8 }}
+              >
+                {calcPreview && (
+                  <div className="yaru-card" style={{ border: '1px solid var(--yaru-accent)' }}>
+                    <div style={{ fontSize: 11, color: '#9CA3AF' }}>Calculadora Rápida</div>
+                    <strong className="mono" style={{ fontSize: 18 }}>= {calcPreview}</strong>
+                  </div>
+                )}
+
+                {matchedApps.length > 0 && (
+                  <div className="yaru-card" style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                    {matchedApps.map((app) => (
                       <button
+                        key={app.id}
                         type="button"
-                        className="yaru-win-btn close"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          closeWindow(w.id);
+                        className="yaru-btn primary"
+                        onClick={() => {
+                          setGlobalQuery('');
+                          openApp(app.id);
                         }}
                       >
-                        <X size={13} />
+                        {app.label}
                       </button>
-                    </div>
-                    <strong style={{ fontSize: 13.5 }}>{w.title}</strong>
+                    ))}
                   </div>
-                );
-              })}
-            </div>
-          )}
-        </div>
-      )}
+                )}
+
+                {matchedFiles.length > 0 && (
+                  <div className="yaru-card" style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                    <strong style={{ fontSize: 12, color: '#9CA3AF' }}>Arquivos (/home/ubuntu)</strong>
+                    {matchedFiles.map((fp) => (
+                      <button
+                        key={fp}
+                        type="button"
+                        className="yaru-btn mono"
+                        style={{ justifyContent: 'flex-start', fontSize: 11.5 }}
+                        onClick={() => {
+                          setGlobalQuery('');
+                          const low = fp.toLowerCase();
+                          if (/\.(png|jpe?g|pdf)$/i.test(low)) openApp('gallery', fp);
+                          else if (/\.(mp3|wav|m4a|mp4|webm)$/i.test(low)) openApp('media', fp);
+                          else if (/\.(csv|md)$/i.test(low)) openApp('docs', fp);
+                          else openApp(isVsCodeInstalled ? 'vscode' : 'editor', fp);
+                        }}
+                      >
+                        {fp}
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                {matchedPkgs.length > 0 && (
+                  <div className="yaru-card" style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                    <strong style={{ fontSize: 12, color: '#9CA3AF' }}>Pacotes Reais ISO</strong>
+                    {matchedPkgs.map((p) => (
+                      <div key={p.name} className="mono" style={{ fontSize: 11.5, color: '#86EFAC' }}>
+                        {p.name} ({p.version})
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            ) : windows.length === 0 ? (
+              <div style={{ margin: 'auto', textAlign: 'center', color: '#D1D5DB', fontSize: 14 }}>
+                Nenhum aplicativo aberto no momento. Toque no Dock abaixo ou pesquise acima.
+              </div>
+            ) : (
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, overflowY: 'auto' }}>
+                {windows.map((w) => {
+                  const app = APP_CATALOG.find((a) => a.id === w.appId)!;
+                  const Icon = app.icon;
+                  return (
+                    <div
+                      key={w.id}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        focusWindow(w.id);
+                      }}
+                      style={{
+                        background: '#27272D',
+                        border:
+                          activeWindowId === w.id
+                            ? '2px solid var(--yaru-accent)'
+                            : '1px solid rgba(255,255,255,0.16)',
+                        borderRadius: 16,
+                        padding: 14,
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: 10,
+                      }}
+                    >
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                        <div className="app-tile" style={{ width: 38, height: 38, background: app.bg }}>
+                          <Icon size={18} color="#fff" />
+                        </div>
+                        <button
+                          type="button"
+                          className="yaru-win-btn close"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            closeWindow(w.id);
+                          }}
+                        >
+                          <X size={13} />
+                        </button>
+                      </div>
+                      <strong style={{ fontSize: 13.5 }}>{w.title}</strong>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        );
+      })()}
 
       {/* Overlay: GNOME App Drawer (Todos os Apps) */}
       {drawerOpen && (

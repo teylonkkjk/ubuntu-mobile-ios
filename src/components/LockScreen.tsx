@@ -41,7 +41,7 @@ export function LockScreen() {
   return (
     <div
       className="lock-screen"
-      style={{ backgroundImage: `url("${wallpaper.src}")` }}
+      style={{ backgroundImage: `url("${settings.customWallpaperSrc || wallpaper.src}")` }}
     >
       <div className="lock-backdrop" />
 

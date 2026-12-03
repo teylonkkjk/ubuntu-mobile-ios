@@ -4,10 +4,12 @@ import React, {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from 'react';
 import type { AppId, OpenAppWindow, UbuntuSettings } from './types';
 import { createInitialVfs, ISO_DATA, type VfsNode } from './vfs';
+import { loadVfsFromIndexedDb, saveVfsToIndexedDb } from './vfsStorage';
 
 const VFS_KEY = 'ubuntu_mobile_vfs_v1';
 const SETTINGS_KEY = 'ubuntu_mobile_settings_v1';
@@ -35,6 +37,10 @@ const APP_TITLES: Record<AppId, string> = {
   docs: 'LibreOffice Docs',
   gallery: 'Galeria',
   ssh: 'SSH Remoto',
+  rest: 'API Client',
+  media: 'Player de Mídia',
+  paint: 'Pintura',
+  remote: 'PC Remoto',
   terminal: 'Terminal',
   files: 'Arquivos',
   editor: 'Editor de Código',
@@ -59,6 +65,7 @@ const DEFAULT_SETTINGS: UbuntuSettings = {
   showGrubMenu: true,
   isSystemInstalled: false,
   systemLanguage: 'pt-BR',
+  customWallpaperSrc: null,
 };
 
 interface UbuntuContextValue {
@@ -79,6 +86,9 @@ interface UbuntuContextValue {
   uninstallVsCode: () => void;
   windows: OpenAppWindow[];
   activeWindowId: string | null;
+  splitWindowId: string | null;
+  setSplitWindowId: React.Dispatch<React.SetStateAction<string | null>>;
+  toggleSplitView: () => void;
   overviewOpen: boolean;
   setOverviewOpen: React.Dispatch<React.SetStateAction<boolean>>;
   drawerOpen: boolean;
@@ -141,10 +151,12 @@ export function UbuntuProvider({ children }: { children: React.ReactNode }) {
   const [installedExtra, setInstalledExtra] = useState<string[]>(loadExtraPkgs);
   const [windows, setWindows] = useState<OpenAppWindow[]>([]);
   const [activeWindowId, setActiveWindowId] = useState<string | null>(null);
+  const [splitWindowId, setSplitWindowId] = useState<string | null>(null);
   const [overviewOpen, setOverviewOpen] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [quickSettingsOpen, setQuickSettingsOpen] = useState(false);
   const [uptimeSec, setUptimeSec] = useState(1);
+  const vfsHydratedRef = useRef(false);
 
   useEffect(() => {
     const timer = window.setInterval(() => setUptimeSec((s) => s + 1), 1000);
@@ -152,8 +164,30 @@ export function UbuntuProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   useEffect(() => {
+    let active = true;
+    void loadVfsFromIndexedDb().then((stored) => {
+      if (!active || vfsHydratedRef.current) return;
+      vfsHydratedRef.current = true;
+      if (stored) {
+        setVfs(stored);
+      } else {
+        void saveVfsToIndexedDb(vfs);
+      }
+    });
+    return () => {
+      active = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    vfsHydratedRef.current = true;
+    void saveVfsToIndexedDb(vfs);
     try {
-      localStorage.setItem(VFS_KEY, JSON.stringify(vfs));
+      const json = JSON.stringify(vfs);
+      if (json.length < 3_500_000) {
+        localStorage.setItem(VFS_KEY, json);
+      }
     } catch {}
   }, [vfs]);
 
@@ -206,9 +240,18 @@ export function UbuntuProvider({ children }: { children: React.ReactNode }) {
     setWindows((prev) => {
       const next = prev.filter((w) => w.id !== id);
       setActiveWindowId((cur) => (cur === id ? (next[next.length - 1]?.id ?? null) : cur));
+      setSplitWindowId((cur) => (cur === id ? null : cur));
       return next;
     });
   }, []);
+
+  const toggleSplitView = useCallback(() => {
+    setSplitWindowId((cur) => {
+      if (cur) return null;
+      const other = [...windows].reverse().find((w) => w.id !== activeWindowId);
+      return other ? other.id : null;
+    });
+  }, [windows, activeWindowId]);
 
   const focusWindow = useCallback((id: string) => {
     setActiveWindowId(id);
@@ -219,6 +262,7 @@ export function UbuntuProvider({ children }: { children: React.ReactNode }) {
 
   const minimizeAll = useCallback(() => {
     setActiveWindowId(null);
+    setSplitWindowId(null);
     setOverviewOpen(false);
     setDrawerOpen(false);
     setQuickSettingsOpen(false);
@@ -227,6 +271,7 @@ export function UbuntuProvider({ children }: { children: React.ReactNode }) {
   const rebootSystem = useCallback(() => {
     setWindows([]);
     setActiveWindowId(null);
+    setSplitWindowId(null);
     setOverviewOpen(false);
     setDrawerOpen(false);
     setQuickSettingsOpen(false);
@@ -282,6 +327,9 @@ export function UbuntuProvider({ children }: { children: React.ReactNode }) {
       uninstallVsCode,
       windows,
       activeWindowId,
+      splitWindowId,
+      setSplitWindowId,
+      toggleSplitView,
       overviewOpen,
       setOverviewOpen,
       drawerOpen,
@@ -310,6 +358,9 @@ export function UbuntuProvider({ children }: { children: React.ReactNode }) {
       uninstallVsCode,
       windows,
       activeWindowId,
+      splitWindowId,
+      setSplitWindowId,
+      toggleSplitView,
       overviewOpen,
       drawerOpen,
       quickSettingsOpen,

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { executeCodeUniversal } from '../os/codeRunner';
 import { cloneGitHubRepo, runCurlHttp } from '../os/gitEngine';
 import { executeShellLine, getAutocompleteSuggestions } from '../os/shellEngine';
+import { unzipVfsFile } from '../os/zipEngine';
 import { ISO_DATA, readFile } from '../os/vfs';
 import { useUbuntu } from '../os/useUbuntuStore';
 
@@ -149,6 +150,27 @@ export function TerminalApp() {
             },
           ]);
         });
+      } else if (eff.type === 'unzipFile') {
+        void unzipVfsFile(res.vfs, eff.zipPath, eff.destDir)
+          .then((uRes) => {
+            setVfs(uRes.vfs);
+            setEntries((prev) => [
+              ...prev,
+              {
+                id: `unzip_${Date.now()}_${Math.random()}`,
+                output: `Extraídos ${uRes.extracted.length} arquivo(s):\n${uRes.extracted.join('\n')}`,
+              },
+            ]);
+          })
+          .catch((err) => {
+            setEntries((prev) => [
+              ...prev,
+              {
+                id: `unziperr_${Date.now()}`,
+                output: err instanceof Error ? err.message : String(err),
+              },
+            ]);
+          });
       }
     }
   };

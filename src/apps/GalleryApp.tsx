@@ -184,6 +184,19 @@ export function GalleryApp({ initialPath }: { initialPath?: string }) {
               />
             </div>
           )}
+
+          {!activeMedia.isPdf && (
+            <button
+              type="button"
+              className="yaru-btn primary"
+              onClick={() => {
+                updateSettings({ customWallpaperSrc: activeMedia.content });
+                setStatusMsg(`Papel de parede atualizado com ${activeMedia.name}!`);
+              }}
+            >
+              <Check size={14} /> Definir como Papel de Parede
+            </button>
+          )}
         </div>
       )}
 
@@ -209,7 +222,7 @@ export function GalleryApp({ initialPath }: { initialPath?: string }) {
           <button
             type="button"
             className="yaru-btn primary"
-            onClick={() => updateSettings({ wallpaperId: activeWallpaper.id })}
+            onClick={() => updateSettings({ wallpaperId: activeWallpaper.id, customWallpaperSrc: null })}
           >
             <Check size={14} />
             {settings.wallpaperId === activeWallpaper.id

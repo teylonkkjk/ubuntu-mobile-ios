@@ -81,7 +81,7 @@ export function SettingsApp() {
             <button
               key={wp.id}
               type="button"
-              onClick={() => updateSettings({ wallpaperId: wp.id })}
+              onClick={() => updateSettings({ wallpaperId: wp.id, customWallpaperSrc: null })}
               style={{
                 height: 70,
                 borderRadius: 10,
