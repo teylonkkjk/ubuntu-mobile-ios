@@ -1,5 +1,6 @@
 import { ArrowRight, Calendar, CheckCircle2, Plus, Trash2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
+import { cancelNativeNotification, scheduleNativeNotification } from '../os/nativeSystem';
 import { useUbuntu } from '../os/useUbuntuStore';
 
 export type TaskStatus = 'todo' | 'doing' | 'done';
@@ -9,6 +10,7 @@ export interface TaskItem {
   title: string;
   status: TaskStatus;
   dueDate?: string;
+  dueTime?: string;
   priority: 'low' | 'med' | 'high';
 }
 
@@ -35,6 +37,7 @@ export function TasksApp() {
   const [filter, setFilter] = useState<'all' | TaskStatus>('all');
   const [title, setTitle] = useState('');
   const [dueDate, setDueDate] = useState('');
+  const [dueTime, setDueTime] = useState('');
   const [priority, setPriority] = useState<'low' | 'med' | 'high'>('med');
 
   useEffect(() => {
@@ -46,18 +49,34 @@ export function TasksApp() {
   const addTask = (e: React.FormEvent) => {
     e.preventDefault();
     if (!title.trim()) return;
+    const id = `task_${Date.now().toString(36)}`;
+    const cleanTitle = title.trim();
     setTasks((prev) => [
       {
-        id: `task_${Date.now().toString(36)}`,
-        title: title.trim(),
+        id,
+        title: cleanTitle,
         status: 'todo',
         dueDate: dueDate || undefined,
+        dueTime: dueTime || undefined,
         priority,
       },
       ...prev,
     ]);
+    if (dueDate) {
+      const targetTs = new Date(`${dueDate}T${dueTime || '09:00'}:00`).getTime();
+      const delaySec = Math.round((targetTs - Date.now()) / 1000);
+      if (Number.isFinite(delaySec) && delaySec > 5) {
+        void scheduleNativeNotification({
+          id: `ubuntu_task_${id}`,
+          title: 'Lembrete Ubuntu',
+          body: cleanTitle,
+          delaySeconds: delaySec,
+        });
+      }
+    }
     setTitle('');
     setDueDate('');
+    setDueTime('');
     showToast('Tarefa adicionada!');
   };
 
@@ -66,6 +85,9 @@ export function TasksApp() {
       prev.map((t) => {
         if (t.id !== id) return t;
         const next: TaskStatus = t.status === 'todo' ? 'doing' : t.status === 'doing' ? 'done' : 'todo';
+        if (next === 'done') {
+          void cancelNativeNotification(`ubuntu_task_${id}`);
+        }
         return { ...t, status: next };
       }),
     );
@@ -101,6 +123,13 @@ export function TasksApp() {
             style={{ flex: 1, minWidth: 130, fontSize: 16 }}
             value={dueDate}
             onChange={(e) => setDueDate(e.target.value)}
+          />
+          <input
+            type="time"
+            className="yaru-input"
+            style={{ width: 110, fontSize: 16 }}
+            value={dueTime}
+            onChange={(e) => setDueTime(e.target.value)}
           />
           <select
             className="yaru-input"
@@ -171,7 +200,7 @@ export function TasksApp() {
                   <span>{statusLabel(t.status)}</span>
                   {t.dueDate && (
                     <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}>
-                      <Calendar size={11} /> {t.dueDate}
+                      <Calendar size={11} /> {t.dueDate}{t.dueTime ? ` ${t.dueTime}` : ''}
                     </span>
                   )}
                 </div>
@@ -192,7 +221,10 @@ export function TasksApp() {
                   type="button"
                   className="yaru-btn"
                   style={{ padding: '5px 7px' }}
-                  onClick={() => setTasks((p) => p.filter((x) => x.id !== t.id))}
+                  onClick={() => {
+                    void cancelNativeNotification(`ubuntu_task_${t.id}`);
+                    setTasks((p) => p.filter((x) => x.id !== t.id));
+                  }}
                 >
                   <Trash2 size={13} color="#EF4444" />
                 </button>

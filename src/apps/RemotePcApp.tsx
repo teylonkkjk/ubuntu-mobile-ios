@@ -30,6 +30,7 @@ import {
   ZoomIn,
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { computeAdaptiveStreamProfile } from '../os/remoteAdaptive';
 import { useUbuntu } from '../os/useUbuntuStore';
 import { findNodes, mkdir, readFile, writeFile } from '../os/vfs';
 
@@ -42,6 +43,7 @@ interface RemotePcProfile {
   wolRelayUrl: string;
   fps: number;
   quality: number;
+  autoAdaptive?: boolean;
 }
 
 const DEFAULT_PROFILE: RemotePcProfile = {
@@ -51,6 +53,7 @@ const DEFAULT_PROFILE: RemotePcProfile = {
   wolRelayUrl: '',
   fps: 3,
   quality: 60,
+  autoAdaptive: true,
 };
 
 function loadProfile(): RemotePcProfile {
@@ -154,7 +157,7 @@ function contentToBase64(raw: string): string {
 }
 
 export function RemotePcApp() {
-  const { vfs, setVfs, showToast, copyToClipboard } = useUbuntu();
+  const { vfs, setVfs, showToast, copyToClipboard, clipboardHistory } = useUbuntu();
   const [profile, setProfile] = useState<RemotePcProfile>(loadProfile);
   const [tab, setTab] = useState<'screen' | 'trackpad' | 'files' | 'power' | 'wol' | 'shell'>('screen');
   const [streaming, setStreaming] = useState(false);
@@ -164,6 +167,9 @@ export function RemotePcApp() {
   const [pairCode, setPairCode] = useState('');
   const [screenZoom, setScreenZoom] = useState<1 | 1.5 | 2>(1);
   const [fullScreen, setFullScreen] = useState(false);
+  const [lastLatencyMs, setLastLatencyMs] = useState<number | null>(null);
+  const [streamLabel, setStreamLabel] = useState<string>('');
+  const [showMediaKeys, setShowMediaKeys] = useState(false);
 
   const [mouseAction, setMouseAction] = useState<'click' | 'right' | 'double' | 'move'>('click');
   const [typeText, setTypeText] = useState('');
@@ -175,7 +181,7 @@ export function RemotePcApp() {
   const [clipText, setClipText] = useState('');
   const lastTouchRef = useRef<{ x: number; y: number; sentAt: number } | null>(null);
 
-  // Arquivos PC <-> iPhone
+  // Arquivos PC <-> Ubuntu
   const [pcPath, setPcPath] = useState('');
   const [pcParent, setPcParent] = useState('');
   const [pcItems, setPcItems] = useState<RemoteFileItem[]>([]);
@@ -236,11 +242,25 @@ export function RemotePcApp() {
     const pullFrame = async () => {
       if (cancelled || fetchingFrameRef.current) return;
       fetchingFrameRef.current = true;
+      const t0 = performance.now();
       try {
         const res = await agentRequest(profile.serverUrl, `/api/screen?format=b64&q=${profile.quality}&w=960`, 'GET', profile.pin);
         if (!cancelled && res.ok && res.data && typeof res.data === 'object') {
           const payload = res.data as { image?: string };
           if (payload.image) setFrameSrc(`data:image/jpeg;base64,${payload.image}`);
+          const ms = Math.max(1, Math.round(performance.now() - t0));
+          setLastLatencyMs(ms);
+          if (profile.autoAdaptive !== false) {
+            const next = computeAdaptiveStreamProfile(ms, profile.fps, profile.quality);
+            setStreamLabel(next.label);
+            if (next.fps !== profile.fps || next.quality !== profile.quality) {
+              setProfile((prev) =>
+                prev.fps === next.fps && prev.quality === next.quality
+                  ? prev
+                  : { ...prev, fps: next.fps, quality: next.quality },
+              );
+            }
+          }
         }
       } catch {
       } finally {
@@ -253,7 +273,7 @@ export function RemotePcApp() {
       cancelled = true;
       window.clearInterval(interval);
     };
-  }, [streaming, profile.serverUrl, profile.pin, profile.fps, profile.quality]);
+  }, [streaming, profile.serverUrl, profile.pin, profile.fps, profile.quality, profile.autoAdaptive]);
 
   const handleScreenTap = async (e: React.MouseEvent<HTMLImageElement>) => {
     const img = imgRef.current;
@@ -497,28 +517,41 @@ export function RemotePcApp() {
             <span style={{ fontSize: 11, color: 'var(--yaru-text-dim)' }}>Rede:</span>
             <button
               type="button"
-              className={`yaru-btn ${profile.fps === 2 ? 'primary' : ''}`}
-              style={{ padding: '3px 7px', fontSize: 10.5 }}
-              onClick={() => updateProfile({ fps: 2, quality: 40 })}
+              className={`yaru-btn ${profile.autoAdaptive !== false ? 'primary' : ''}`}
+              style={{ padding: '3px 7px', fontSize: 10.5, flexShrink: 0 }}
+              onClick={() => updateProfile({ autoAdaptive: !(profile.autoAdaptive !== false) })}
+            >
+              Auto 4G/5G
+            </button>
+            <button
+              type="button"
+              className={`yaru-btn ${profile.autoAdaptive === false && profile.fps === 2 ? 'primary' : ''}`}
+              style={{ padding: '3px 7px', fontSize: 10.5, flexShrink: 0 }}
+              onClick={() => updateProfile({ autoAdaptive: false, fps: 2, quality: 40 })}
             >
               4G Econômico
             </button>
             <button
               type="button"
-              className={`yaru-btn ${profile.fps === 3 ? 'primary' : ''}`}
-              style={{ padding: '3px 7px', fontSize: 10.5 }}
-              onClick={() => updateProfile({ fps: 3, quality: 60 })}
+              className={`yaru-btn ${profile.autoAdaptive === false && profile.fps === 3 ? 'primary' : ''}`}
+              style={{ padding: '3px 7px', fontSize: 10.5, flexShrink: 0 }}
+              onClick={() => updateProfile({ autoAdaptive: false, fps: 3, quality: 60 })}
             >
               Balanceado
             </button>
             <button
               type="button"
-              className={`yaru-btn ${profile.fps >= 5 ? 'primary' : ''}`}
-              style={{ padding: '3px 7px', fontSize: 10.5 }}
-              onClick={() => updateProfile({ fps: 5, quality: 82 })}
+              className={`yaru-btn ${profile.autoAdaptive === false && profile.fps >= 5 ? 'primary' : ''}`}
+              style={{ padding: '3px 7px', fontSize: 10.5, flexShrink: 0 }}
+              onClick={() => updateProfile({ autoAdaptive: false, fps: 5, quality: 82 })}
             >
               Wi-Fi HD
             </button>
+            {lastLatencyMs !== null && (
+              <span className="mono" style={{ fontSize: 10.5, color: '#4ADE80', marginLeft: 'auto', flexShrink: 0 }}>
+                {lastLatencyMs}ms • {profile.fps}fps {streamLabel ? `(${streamLabel})` : ''}
+              </span>
+            )}
           </div>
 
           <div
@@ -603,7 +636,75 @@ export function RemotePcApp() {
                 {k.label}
               </button>
             ))}
+            <button
+              type="button"
+              className={`yaru-btn ${showMediaKeys ? 'primary' : ''}`}
+              style={{ padding: '4px 8px', fontSize: 11.5, flexShrink: 0 }}
+              onClick={() => setShowMediaKeys((v) => !v)}
+            >
+              Setas / Mídia / F1–F12
+            </button>
           </div>
+
+          {showMediaKeys && (
+            <div className="yaru-card" style={{ display: 'flex', flexDirection: 'column', gap: 5, padding: 7 }}>
+              <div style={{ display: 'flex', gap: 4, overflowX: 'auto' }}>
+                {[
+                  { label: '↑', key: 'up' },
+                  { label: '↓', key: 'down' },
+                  { label: '←', key: 'left' },
+                  { label: '→', key: 'right' },
+                  { label: 'Home', key: 'home' },
+                  { label: 'End', key: 'end' },
+                  { label: 'PgUp', key: 'pageup' },
+                  { label: 'PgDn', key: 'pagedown' },
+                ].map((k) => (
+                  <button
+                    key={k.key}
+                    type="button"
+                    className="yaru-btn mono"
+                    style={{ padding: '3px 7px', fontSize: 11, flexShrink: 0 }}
+                    onClick={() => void sendKeyAction({ key: k.key })}
+                  >
+                    {k.label}
+                  </button>
+                ))}
+              </div>
+              <div style={{ display: 'flex', gap: 4, overflowX: 'auto' }}>
+                {[
+                  { label: '⏮', key: 'prevtrack' },
+                  { label: '⏯', key: 'playpause' },
+                  { label: '⏭', key: 'nexttrack' },
+                  { label: 'Vol-', key: 'volumedown' },
+                  { label: 'Mudo', key: 'volumemute' },
+                  { label: 'Vol+', key: 'volumeup' },
+                ].map((k) => (
+                  <button
+                    key={k.key}
+                    type="button"
+                    className="yaru-btn"
+                    style={{ padding: '3px 7px', fontSize: 11, flexShrink: 0 }}
+                    onClick={() => void sendKeyAction({ key: k.key })}
+                  >
+                    {k.label}
+                  </button>
+                ))}
+              </div>
+              <div style={{ display: 'flex', gap: 4, overflowX: 'auto' }}>
+                {Array.from({ length: 12 }, (_, i) => `f${i + 1}`).map((fk) => (
+                  <button
+                    key={fk}
+                    type="button"
+                    className="yaru-btn mono"
+                    style={{ padding: '3px 7px', fontSize: 11, flexShrink: 0 }}
+                    onClick={() => void sendKeyAction({ key: fk })}
+                  >
+                    {fk.toUpperCase()}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
       )}
 
@@ -687,6 +788,22 @@ export function RemotePcApp() {
                 Enviar
               </button>
             </div>
+            {clipboardHistory[0] && (
+              <button
+                type="button"
+                className="yaru-btn"
+                style={{ fontSize: 11.5 }}
+                onClick={async () => {
+                  const txt = clipboardHistory[0];
+                  setClipText(txt);
+                  await agentRequest(profile.serverUrl, '/api/clipboard', 'POST', profile.pin, { text: txt });
+                  await sendKeyAction({ hotkey: ['ctrl', 'v'] });
+                  showToast('Clipboard do Ubuntu colado no PC!');
+                }}
+              >
+                <Clipboard size={12} /> Colar Clipboard do Ubuntu no PC
+              </button>
+            )}
           </div>
         </div>
       )}
@@ -873,15 +990,39 @@ export function RemotePcApp() {
           }}
         >
           <div style={{ display: 'flex', gap: 6, padding: '6px 10px', background: '#111827', alignItems: 'center', overflowX: 'auto' }}>
-            <button type="button" className="yaru-btn primary" style={{ padding: '4px 9px', fontSize: 11.5 }} onClick={() => setFullScreen(false)}>
+            <button type="button" className="yaru-btn primary" style={{ padding: '4px 9px', fontSize: 11.5, flexShrink: 0 }} onClick={() => setFullScreen(false)}>
               <Minimize2 size={13} /> Sair
             </button>
-            <button type="button" className="yaru-btn" style={{ padding: '4px 9px', fontSize: 11.5 }} onClick={() => setScreenZoom((z) => (z === 1 ? 1.5 : z === 1.5 ? 2 : 1))}>
+            <button type="button" className="yaru-btn" style={{ padding: '4px 9px', fontSize: 11.5, flexShrink: 0 }} onClick={() => setScreenZoom((z) => (z === 1 ? 1.5 : z === 1.5 ? 2 : 1))}>
               <ZoomIn size={13} /> {Math.round(screenZoom * 100)}%
             </button>
-            <button type="button" className={`yaru-btn ${mouseAction === 'click' ? 'primary' : ''}`} style={{ padding: '4px 8px', fontSize: 11 }} onClick={() => setMouseAction('click')}>Esq</button>
-            <button type="button" className={`yaru-btn ${mouseAction === 'right' ? 'primary' : ''}`} style={{ padding: '4px 8px', fontSize: 11 }} onClick={() => setMouseAction('right')}>Dir</button>
-            <button type="button" className={`yaru-btn ${mouseAction === 'double' ? 'primary' : ''}`} style={{ padding: '4px 8px', fontSize: 11 }} onClick={() => setMouseAction('double')}>2x</button>
+            <button type="button" className={`yaru-btn ${mouseAction === 'click' ? 'primary' : ''}`} style={{ padding: '4px 8px', fontSize: 11, flexShrink: 0 }} onClick={() => setMouseAction('click')}>Esq</button>
+            <button type="button" className={`yaru-btn ${mouseAction === 'right' ? 'primary' : ''}`} style={{ padding: '4px 8px', fontSize: 11, flexShrink: 0 }} onClick={() => setMouseAction('right')}>Dir</button>
+            <button type="button" className={`yaru-btn ${mouseAction === 'double' ? 'primary' : ''}`} style={{ padding: '4px 8px', fontSize: 11, flexShrink: 0 }} onClick={() => setMouseAction('double')}>2x</button>
+            <button type="button" className="yaru-btn mono" style={{ padding: '4px 8px', fontSize: 11, flexShrink: 0 }} onClick={() => void sendKeyAction({ key: 'enter' })}>Enter</button>
+            <button type="button" className="yaru-btn mono" style={{ padding: '4px 8px', fontSize: 11, flexShrink: 0 }} onClick={() => void sendKeyAction({ key: 'esc' })}>Esc</button>
+            <button type="button" className="yaru-btn mono" style={{ padding: '4px 8px', fontSize: 11, flexShrink: 0 }} onClick={() => void sendKeyAction({ hotkey: ['alt', 'tab'] })}>Alt+Tab</button>
+            <button type="button" className="yaru-btn mono" style={{ padding: '4px 8px', fontSize: 11, flexShrink: 0 }} onClick={() => void sendKeyAction({ hotkey: ['ctrl', 'v'] })}>Ctrl+V</button>
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (!typeText) return;
+                void sendKeyAction({ text: typeText });
+                setTypeText('');
+              }}
+              style={{ display: 'flex', gap: 4, minWidth: 160 }}
+            >
+              <input
+                className="yaru-input"
+                value={typeText}
+                onChange={(e) => setTypeText(e.target.value)}
+                placeholder="Digitar..."
+                style={{ width: 120, padding: '3px 6px', fontSize: 16 }}
+              />
+              <button type="submit" className="yaru-btn primary" style={{ padding: '4px 8px' }}>
+                <Keyboard size={12} />
+              </button>
+            </form>
           </div>
           <div style={{ flex: 1, overflow: 'auto', display: screenZoom > 1 ? 'block' : 'grid', placeItems: screenZoom > 1 ? undefined : 'center' }}>
             {frameSrc ? (

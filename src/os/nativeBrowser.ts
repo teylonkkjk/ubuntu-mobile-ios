@@ -1,8 +1,28 @@
 import { Browser } from '@capacitor/browser';
-import { Capacitor, registerPlugin } from '@capacitor/core';
+import { Capacitor, type PluginListenerHandle, registerPlugin } from '@capacitor/core';
+
+export interface NativeBrowserDownloadEvent {
+  name: string;
+  mimeType: string;
+  base64: string;
+  size: number;
+}
+
+export interface NativeBrowserInstallAppEvent {
+  title: string;
+  url: string;
+}
 
 interface UbuntuWebViewPluginApi {
   open(options: { url: string; title?: string }): Promise<void>;
+  addListener(
+    eventName: 'fileDownloaded',
+    listenerFunc: (data: NativeBrowserDownloadEvent) => void,
+  ): Promise<PluginListenerHandle>;
+  addListener(
+    eventName: 'installWebApp',
+    listenerFunc: (data: NativeBrowserInstallAppEvent) => void,
+  ): Promise<PluginListenerHandle>;
 }
 
 const UbuntuWebView = registerPlugin<UbuntuWebViewPluginApi>('UbuntuWebView');
@@ -31,4 +51,42 @@ export async function openUrlNative(rawUrl: string, toolbarColor = '#1E293B'): P
   }
 
   window.open(url, '_blank', 'noopener,noreferrer');
+}
+
+export function onNativeBrowserDownload(
+  cb: (ev: NativeBrowserDownloadEvent) => void,
+): () => void {
+  if (!Capacitor.isNativePlatform()) return () => {};
+  let handle: PluginListenerHandle | null = null;
+  let cancelled = false;
+  void UbuntuWebView.addListener('fileDownloaded', cb).then((h) => {
+    if (cancelled) {
+      void h.remove();
+    } else {
+      handle = h;
+    }
+  });
+  return () => {
+    cancelled = true;
+    if (handle) void handle.remove();
+  };
+}
+
+export function onNativeBrowserInstallApp(
+  cb: (ev: NativeBrowserInstallAppEvent) => void,
+): () => void {
+  if (!Capacitor.isNativePlatform()) return () => {};
+  let handle: PluginListenerHandle | null = null;
+  let cancelled = false;
+  void UbuntuWebView.addListener('installWebApp', cb).then((h) => {
+    if (cancelled) {
+      void h.remove();
+    } else {
+      handle = h;
+    }
+  });
+  return () => {
+    cancelled = true;
+    if (handle) void handle.remove();
+  };
 }

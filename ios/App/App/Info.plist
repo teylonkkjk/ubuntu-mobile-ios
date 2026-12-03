@@ -35,6 +35,8 @@
 	<array>
 		<string>armv7</string>
 	</array>
+	<key>UIStatusBarHidden</key>
+	<true/>
 	<key>UIStatusBarStyle</key>
 	<string>UIStatusBarStyleLightContent</string>
 	<key>UISupportedInterfaceOrientations</key>
@@ -62,5 +64,7 @@
 	<string>O Ubuntu Mobile salva imagens exportadas na galeria.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>O Ubuntu Mobile conecta ao seu notebook na rede local (PC Remoto e SSH).</string>
+	<key>NSFaceIDUsageDescription</key>
+	<string>O Ubuntu Mobile usa biometria para desbloquear o sistema.</string>
 </dict>
 </plist>

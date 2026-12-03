@@ -1,5 +1,6 @@
 import {
   Activity,
+  Battery,
   BatteryCharging,
   Bell,
   BookOpen,
@@ -18,6 +19,7 @@ import {
   Download,
   EyeOff,
   FileCode2,
+  Flashlight,
   Folder,
   FolderPlus,
   Gamepad2,
@@ -51,7 +53,7 @@ import {
   X,
   type LucideProps,
 } from 'lucide-react';
-import { type FC, lazy, Suspense, useEffect, useState } from 'react';
+import { type FC, Fragment, lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { loadTasks } from '../apps/TasksApp';
 import type { AppId, WorkspaceId } from '../os/types';
 import { useUbuntu, YARU_ACCENTS } from '../os/useUbuntuStore';
@@ -163,6 +165,9 @@ export function DesktopShell() {
     clipboardHistory,
     copyToClipboard,
     clearClipboardHistory,
+    deviceBattery,
+    torchOn,
+    toggleTorch,
   } = useUbuntu();
 
   const [clock, setClock] = useState(() =>
@@ -172,6 +177,18 @@ export function DesktopShell() {
   const [globalQuery, setGlobalQuery] = useState('');
   const [calendarOpen, setCalendarOpen] = useState(false);
   const [iconOrgOpen, setIconOrgOpen] = useState(false);
+  const [splitRatio, setSplitRatio] = useState(50);
+  const [isLandscape, setIsLandscape] = useState(() =>
+    typeof window !== 'undefined' ? window.innerWidth >= 640 : false,
+  );
+  const splitContainerRef = useRef<HTMLElement | null>(null);
+  const draggingSplitRef = useRef(false);
+
+  useEffect(() => {
+    const onResize = () => setIsLandscape(window.innerWidth >= 640);
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
 
   useEffect(() => {
     const t = window.setInterval(() => {
@@ -359,7 +376,14 @@ export function DesktopShell() {
         >
           <Wifi size={13} />
           <Volume2 size={13} />
-          <BatteryCharging size={14} color="#4ADE80" />
+          {deviceBattery.level !== null && (
+            <span className="tabular" style={{ fontSize: 11 }}>{deviceBattery.level}%</span>
+          )}
+          {deviceBattery.isCharging || deviceBattery.level === null ? (
+            <BatteryCharging size={14} color="#4ADE80" />
+          ) : (
+            <Battery size={14} color={deviceBattery.level <= 20 ? '#EF4444' : '#E5E7EB'} />
+          )}
         </button>
       </header>
 
@@ -518,95 +542,144 @@ export function DesktopShell() {
           </div>
         )}
 
-        {/* Janelas Ativas / Split View Yaru Mobile */}
+        {/* Janelas Ativas / Split View Redimensionável Yaru Mobile */}
         {activeWindow && (
           <section
+            ref={splitContainerRef}
             className="app-window"
             aria-label={activeWindow.title}
             style={
               splitWindow
                 ? {
-                    display: 'grid',
-                    gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))',
-                    gap: 4,
+                    display: 'flex',
+                    flexDirection: isLandscape ? 'row' : 'column',
                     background: '#09090B',
                   }
                 : undefined
             }
           >
-            {[activeWindow, ...(splitWindow ? [splitWindow] : [])].map((win) => (
-              <div
-                key={win.id}
-                style={{
-                  flex: 1,
-                  display: 'flex',
-                  flexDirection: 'column',
-                  minWidth: 0,
-                  minHeight: 0,
-                  background: 'var(--yaru-bg)',
-                  overflow: 'hidden',
-                }}
-              >
-                <div className="yaru-titlebar">
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
-                    <span
+            {[activeWindow, ...(splitWindow ? [splitWindow] : [])].map((win, idx) => (
+              <Fragment key={win.id}>
+                {splitWindow && idx === 1 && (
+                  <div
+                    role="separator"
+                    aria-orientation={isLandscape ? 'vertical' : 'horizontal'}
+                    title="Arraste para redimensionar"
+                    onPointerDown={(e) => {
+                      draggingSplitRef.current = true;
+                      e.currentTarget.setPointerCapture(e.pointerId);
+                    }}
+                    onPointerMove={(e) => {
+                      if (!draggingSplitRef.current || !splitContainerRef.current) return;
+                      const rect = splitContainerRef.current.getBoundingClientRect();
+                      const pct = isLandscape
+                        ? ((e.clientX - rect.left) / rect.width) * 100
+                        : ((e.clientY - rect.top) / rect.height) * 100;
+                      setSplitRatio(Math.min(75, Math.max(25, Math.round(pct))));
+                    }}
+                    onPointerUp={(e) => {
+                      draggingSplitRef.current = false;
+                      if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+                        e.currentTarget.releasePointerCapture(e.pointerId);
+                      }
+                    }}
+                    onPointerCancel={() => {
+                      draggingSplitRef.current = false;
+                    }}
+                    style={{
+                      flexShrink: 0,
+                      width: isLandscape ? 10 : '100%',
+                      height: isLandscape ? '100%' : 10,
+                      background: '#111116',
+                      display: 'grid',
+                      placeItems: 'center',
+                      cursor: isLandscape ? 'col-resize' : 'row-resize',
+                      touchAction: 'none',
+                      zIndex: 5,
+                    }}
+                  >
+                    <div
                       style={{
-                        width: 8,
-                        height: 8,
-                        borderRadius: '50%',
-                        background: 'var(--yaru-accent)',
-                        flexShrink: 0,
+                        width: isLandscape ? 3 : 36,
+                        height: isLandscape ? 36 : 3,
+                        borderRadius: 999,
+                        background: 'rgba(255,255,255,0.35)',
                       }}
                     />
-                    <span className="yaru-title">
-                      {win.appId === 'webapp'
-                        ? customApps.find((c) => c.id === win.filePath)?.name || win.title
-                        : win.title}
-                    </span>
                   </div>
-                  <div className="yaru-win-btns">
-                    {wsWindows.length >= 2 && win.id === activeWindow.id && (
+                )}
+                <div
+                  style={{
+                    flex: splitWindow ? (idx === 0 ? `0 0 ${splitRatio}%` : '1 1 0%') : 1,
+                    display: 'flex',
+                    flexDirection: 'column',
+                    minWidth: 0,
+                    minHeight: 0,
+                    background: 'var(--yaru-bg)',
+                    overflow: 'hidden',
+                  }}
+                >
+                  <div className="yaru-titlebar">
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
+                      <span
+                        style={{
+                          width: 8,
+                          height: 8,
+                          borderRadius: '50%',
+                          background: 'var(--yaru-accent)',
+                          flexShrink: 0,
+                        }}
+                      />
+                      <span className="yaru-title">
+                        {win.appId === 'webapp'
+                          ? customApps.find((c) => c.id === win.filePath)?.name || win.title
+                          : win.title}
+                      </span>
+                    </div>
+                    <div className="yaru-win-btns">
+                      {wsWindows.length >= 2 && win.id === activeWindow.id && (
+                        <button
+                          type="button"
+                          className="yaru-win-btn"
+                          onClick={toggleSplitView}
+                          title={splitWindow ? 'Sair da Tela Dividida' : 'Dividir Tela com outro App'}
+                          style={splitWindow ? { color: 'var(--yaru-accent)' } : undefined}
+                        >
+                          <Columns2 size={13} />
+                        </button>
+                      )}
                       <button
                         type="button"
                         className="yaru-win-btn"
-                        onClick={toggleSplitView}
-                        title={splitWindow ? 'Sair da Tela Dividida' : 'Dividir Tela com outro App'}
-                        style={splitWindow ? { color: 'var(--yaru-accent)' } : undefined}
+                        onClick={minimizeAll}
+                        title="Minimizar para Área de Trabalho"
                       >
-                        <Columns2 size={13} />
+                        <Minus size={14} />
                       </button>
-                    )}
-                    <button
-                      type="button"
-                      className="yaru-win-btn"
-                      onClick={minimizeAll}
-                      title="Minimizar para Área de Trabalho"
+                      <button
+                        type="button"
+                        className="yaru-win-btn close"
+                        onClick={() => closeWindow(win.id)}
+                        title="Fechar aplicativo"
+                      >
+                        <X size={14} />
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="app-body">
+                    <Suspense
+                      fallback={
+                        <div style={{ flex: 1, display: 'grid', placeItems: 'center', fontSize: 13, color: 'var(--yaru-text-dim)' }}>
+                          Carregando aplicativo Ubuntu...
+                        </div>
+                      }
                     >
-                      <Minus size={14} />
-                    </button>
-                    <button
-                      type="button"
-                      className="yaru-win-btn close"
-                      onClick={() => closeWindow(win.id)}
-                      title="Fechar aplicativo"
-                    >
-                      <X size={14} />
-                    </button>
+                      {renderAppContent(win.appId, win.filePath)}
+                    </Suspense>
                   </div>
                 </div>
-
-                <div className="app-body">
-                  <Suspense
-                    fallback={
-                      <div style={{ flex: 1, display: 'grid', placeItems: 'center', fontSize: 13, color: 'var(--yaru-text-dim)' }}>
-                        Carregando aplicativo Ubuntu...
-                      </div>
-                    }
-                  >
-                    {renderAppContent(win.appId, win.filePath)}
-                  </Suspense>
-                </div>
-              </div>
+              </Fragment>
             ))}
           </section>
         )}
@@ -754,9 +827,16 @@ export function DesktopShell() {
         >
           <div className="qs-card" onClick={(e) => e.stopPropagation()}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <span style={{ fontSize: 13.5, fontWeight: 700 }}>
-                {settings.userName}@{settings.hostname}
-              </span>
+              <div>
+                <span style={{ fontSize: 13.5, fontWeight: 700 }}>
+                  {settings.userName}@{settings.hostname}
+                </span>
+                {deviceBattery.level !== null && (
+                  <div style={{ fontSize: 11, color: '#9CA3AF' }}>
+                    Bateria: {deviceBattery.level}% {deviceBattery.isCharging ? '• Carregando' : ''}
+                  </div>
+                )}
+              </div>
               <div style={{ display: 'flex', gap: 8 }}>
                 <button
                   type="button"
@@ -801,13 +881,26 @@ export function DesktopShell() {
               <button
                 type="button"
                 className="yaru-btn"
+                style={{
+                  flex: 1,
+                  background: torchOn ? '#F59E0B' : '#323238',
+                  color: torchOn ? '#111' : '#fff',
+                }}
+                onClick={() => void toggleTorch()}
+              >
+                <Flashlight size={14} />
+                {torchOn ? 'Lanterna ON' : 'Lanterna'}
+              </button>
+              <button
+                type="button"
+                className="yaru-btn"
                 style={{ flex: 1, background: '#323238', color: '#fff' }}
                 onClick={() =>
                   updateSettings({ theme: settings.theme === 'dark' ? 'light' : 'dark' })
                 }
               >
                 {settings.theme === 'dark' ? <Sun size={14} /> : <Moon size={14} />}
-                {settings.theme === 'dark' ? 'Tema Claro' : 'Tema Escuro'}
+                {settings.theme === 'dark' ? 'Claro' : 'Escuro'}
               </button>
               <button
                 type="button"

@@ -2,9 +2,12 @@ import { describe, expect, it } from 'vitest';
 import { evaluateSheetFormula } from '../../apps/DocsApp';
 import { csvToSqlScript } from '../../apps/SqlStudioApp';
 import { APP_STORE_CATALOG, findCatalogApp, normalizeAppUrl } from '../appStoreCatalog';
+import { parseAiAgentActions } from '../aiAgentParser';
 import { executeCodeUniversal, runCodeSource, runJavaScript, runPython, runSqlLocal } from '../codeRunner';
 import { runDockerCommand } from '../dockerEngine';
 import { exportFullSystemBackup, restoreFullSystemBackup } from '../fullBackup';
+import { authenticateBiometric, getDeviceStatus, scheduleNativeNotification } from '../nativeSystem';
+import { computeAdaptiveStreamProfile } from '../remoteAdaptive';
 import { decryptVault, encryptVault, generateStrongPassword } from '../vaultCrypto';
 import { bundleLocalHtml } from '../webBundler';
 import { findLanguageByPath, LANGUAGE_CATALOG } from '../remoteCompiler';
@@ -778,5 +781,83 @@ describe('Full Backup, Multi-file Web Bundler, Docker, AI, NetTools, and Games',
     });
     expect(executeShellLine('nettools', ctx).effects).toContainEqual({ type: 'openApp', appId: 'nettools' });
     expect(executeShellLine('games', ctx).effects).toContainEqual({ type: 'openApp', appId: 'games' });
+  });
+});
+
+describe('AI Agent parser, Remote PC 4.0 adaptive profile & Native System fallbacks', () => {
+  it('parses ubuntu-file, ubuntu-cmd, bash and ubuntu-webapp blocks from AI markdown', () => {
+    const md = [
+      'Vou criar o arquivo:',
+      '```ubuntu-file:/home/ubuntu/Projetos/app.py',
+      'print("Ubuntu 26.04")',
+      '```',
+      'Depois execute:',
+      '```ubuntu-cmd',
+      'python3 /home/ubuntu/Projetos/app.py',
+      '```',
+      'Ou:',
+      '```bash',
+      'ls -la /home/ubuntu/Projetos',
+      '```',
+      'Instale o site:',
+      '```ubuntu-webapp',
+      '{"name":"GitHub","url":"https://github.com","emoji":"🐙"}',
+      '```',
+    ].join('\n');
+
+    const actions = parseAiAgentActions(md);
+    expect(actions).toHaveLength(4);
+    expect(actions[0]).toEqual({
+      type: 'writeFile',
+      path: '/home/ubuntu/Projetos/app.py',
+      content: 'print("Ubuntu 26.04")',
+    });
+    expect(actions[1]).toEqual({
+      type: 'runCommand',
+      command: 'python3 /home/ubuntu/Projetos/app.py',
+    });
+    expect(actions[2]).toEqual({
+      type: 'runCommand',
+      command: 'ls -la /home/ubuntu/Projetos',
+    });
+    expect(actions[3]).toEqual({
+      type: 'installWebApp',
+      name: 'GitHub',
+      url: 'https://github.com',
+      emoji: '🐙',
+    });
+  });
+
+  it('computes adaptive stream quality profiles across 4G/5G/Wi-Fi latency tiers', () => {
+    expect(computeAdaptiveStreamProfile(100, 3, 60)).toEqual({ fps: 5, quality: 80, label: 'Excelente' });
+    expect(computeAdaptiveStreamProfile(300, 5, 80)).toEqual({ fps: 3, quality: 62, label: 'Estável' });
+    expect(computeAdaptiveStreamProfile(700, 3, 62)).toEqual({ fps: 2, quality: 45, label: '4G/Moderado' });
+    expect(computeAdaptiveStreamProfile(1200, 2, 45)).toEqual({ fps: 1, quality: 32, label: 'Econômico' });
+  });
+
+  it('provides safe non-native fallbacks for nativeSystem APIs and clean codeRunner messages', async () => {
+    const devStatus = await getDeviceStatus();
+    expect(devStatus).toHaveProperty('torchOn', false);
+
+    const bio = await authenticateBiometric();
+    expect(bio.success).toBe(false);
+
+    const notif = await scheduleNativeNotification({
+      id: 'test_notif',
+      title: 'Teste',
+      body: 'Corpo',
+      delaySeconds: 10,
+    });
+    expect(notif).toBe(false);
+
+    const codeRes = await executeCodeUniversal({
+      filePath: 'main.rs',
+      source: 'fn main() {}',
+      mode: 'cloud',
+      customServerUrl: 'http://127.0.0.1:9/unavailable',
+      runBash: () => '',
+    });
+    expect(codeRes.isError).toBe(true);
+    expect(codeRes.output).not.toMatch(/iPhone|iOS|Apple/i);
   });
 });

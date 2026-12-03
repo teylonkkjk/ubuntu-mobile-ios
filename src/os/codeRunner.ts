@@ -1,3 +1,4 @@
+import { isPyodideReady, runPythonWasm } from './pyodideRunner';
 import { findLanguageById, findLanguageByPath, runRemoteCompiler } from './remoteCompiler';
 
 export interface CodeRunResult {
@@ -2138,7 +2139,7 @@ export async function executeCodeUniversal(options: {
 
   const localLang = detectLanguage(filePath, source);
 
-  // HTML sempre renderiza localmente no WebKit do iPhone
+  // HTML sempre renderiza localmente no WebKit do Ubuntu
   if (localLang === 'html') {
     return runCodeSource(filePath, source, runBash, stdin);
   }
@@ -2149,6 +2150,18 @@ export async function executeCodeUniversal(options: {
   // Bash sempre modifica o VFS local quando no modo auto ou local
   if (localLang === 'bash' && mode !== 'cloud') {
     return runCodeSource(filePath, source, runBash, stdin);
+  }
+
+  // Python WASM real offline quando já estiver carregado em memória
+  if (localLang === 'python' && mode !== 'cloud' && isPyodideReady()) {
+    const wasmRes = await runPythonWasm(source, stdin);
+    return {
+      output: wasmRes.output,
+      isError: wasmRes.isError,
+      exitCode: wasmRes.isError ? 1 : 0,
+      durationMs: elapsed(),
+      language: 'Python 3.12 (WASM Offline)',
+    };
   }
 
   if (mode === 'local') {
@@ -2220,7 +2233,7 @@ export async function executeCodeUniversal(options: {
       };
     }
     return {
-      output: `Sem conexão com o compilador Linux (${remoteRes.networkError}).\nConecte o iPhone à internet ou configure um servidor próprio em Ajustes -> Compiladores para rodar ${remoteSpec.label}.`,
+      output: `Sem conexão com o compilador Linux (${remoteRes.networkError}).\nConecte à internet ou configure um servidor próprio em Ajustes -> Compiladores para rodar ${remoteSpec.label}.`,
       isError: true,
       exitCode: 1,
       durationMs: elapsed(),

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'ubuntu-2604-standalone-v1';
+const CACHE_NAME = 'ubuntu-2604-standalone-v2';
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
@@ -20,7 +20,9 @@ self.addEventListener('fetch', (event) => {
   const req = event.request;
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
-  if (url.origin !== self.location.origin) return;
+  const isPyodideCdn =
+    url.origin === 'https://cdn.jsdelivr.net' && url.pathname.startsWith('/pyodide/');
+  if (url.origin !== self.location.origin && !isPyodideCdn) return;
 
   if (req.mode === 'navigate') {
     event.respondWith(

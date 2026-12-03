@@ -1,12 +1,14 @@
-import { Lock, Unlock } from 'lucide-react';
+import { Fingerprint, Lock, Unlock } from 'lucide-react';
 import { useState } from 'react';
+import { authenticateBiometric } from '../os/nativeSystem';
 import { ISO_DATA } from '../os/vfs';
 import { useUbuntu } from '../os/useUbuntuStore';
 
 export function LockScreen() {
-  const { settings, setStage, bootTarget, setBootTarget, openApp } = useUbuntu();
+  const { settings, setStage, bootTarget, setBootTarget, openApp, triggerHaptic, showToast } = useUbuntu();
   const [pin, setPin] = useState('');
   const [error, setError] = useState(false);
+  const [bioChecking, setBioChecking] = useState(false);
 
   const wallpaper =
     ISO_DATA.wallpapers.find((w) => w.id === settings.wallpaperId) ||
@@ -23,18 +25,39 @@ export function LockScreen() {
     month: 'long',
   });
 
+  const completeUnlock = () => {
+    setError(false);
+    triggerHaptic('success');
+    setStage('desktop');
+    if (bootTarget === 'terminal' || bootTarget === 'installer') {
+      openApp(bootTarget);
+      setBootTarget('desktop');
+    }
+  };
+
   const handleUnlock = (e?: React.FormEvent) => {
     e?.preventDefault();
     if (!settings.lockPin || pin === settings.lockPin) {
-      setError(false);
-      setStage('desktop');
-      if (bootTarget === 'terminal' || bootTarget === 'installer') {
-        openApp(bootTarget);
-        setBootTarget('desktop');
-      }
+      completeUnlock();
     } else {
+      triggerHaptic('error');
       setError(true);
       setPin('');
+    }
+  };
+
+  const handleBiometric = async () => {
+    if (bioChecking) return;
+    setBioChecking(true);
+    try {
+      const res = await authenticateBiometric();
+      if (res.success) {
+        completeUnlock();
+      } else if (res.error) {
+        showToast(res.error);
+      }
+    } finally {
+      setBioChecking(false);
     }
   };
 
@@ -130,6 +153,29 @@ export function LockScreen() {
         >
           {settings.lockPin ? <Lock size={16} /> : <Unlock size={16} />}
           Entrar no Ubuntu 26.04
+        </button>
+
+        <button
+          type="button"
+          disabled={bioChecking}
+          onClick={() => void handleBiometric()}
+          style={{
+            width: '100%',
+            padding: '9px 14px',
+            borderRadius: 12,
+            border: '1px solid rgba(255,255,255,0.24)',
+            background: 'rgba(0,0,0,0.42)',
+            color: '#fff',
+            fontWeight: 600,
+            fontSize: 13.5,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            gap: 7,
+          }}
+        >
+          <Fingerprint size={16} color="#4ADE80" />
+          {bioChecking ? 'Verificando...' : 'Desbloquear com Biometria'}
         </button>
       </form>
 

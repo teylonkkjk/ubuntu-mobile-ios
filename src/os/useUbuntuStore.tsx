@@ -8,8 +8,15 @@ import React, {
   useState,
 } from 'react';
 import type { AppId, CustomInstalledApp, OpenAppWindow, UbuntuSettings, WorkspaceId } from './types';
-import { openUrlNative } from './nativeBrowser';
-import { createInitialVfs, ISO_DATA, type VfsNode } from './vfs';
+import { onNativeBrowserDownload, onNativeBrowserInstallApp, openUrlNative } from './nativeBrowser';
+import {
+  getDeviceStatus,
+  type HapticStyle,
+  setNativeBrightness,
+  setNativeTorch,
+  triggerNativeHaptic,
+} from './nativeSystem';
+import { createInitialVfs, ISO_DATA, mkdir, type VfsNode, writeFile } from './vfs';
 import { loadVfsFromIndexedDb, saveVfsToIndexedDb } from './vfsStorage';
 
 const VFS_KEY = 'ubuntu_mobile_vfs_v1';
@@ -138,6 +145,10 @@ interface UbuntuContextValue {
   clipboardHistory: string[];
   copyToClipboard: (text: string) => void;
   clearClipboardHistory: () => void;
+  deviceBattery: { level: number | null; isCharging: boolean };
+  torchOn: boolean;
+  toggleTorch: () => Promise<void>;
+  triggerHaptic: (style?: HapticStyle) => void;
 }
 
 const UbuntuContext = createContext<UbuntuContextValue | null>(null);
@@ -218,6 +229,11 @@ export function UbuntuProvider({ children }: { children: React.ReactNode }) {
   const [uptimeSec, setUptimeSec] = useState(1);
   const [activeWorkspace, setActiveWorkspaceState] = useState<WorkspaceId>(1);
   const [clipboardHistory, setClipboardHistory] = useState<string[]>(loadClipboard);
+  const [deviceBattery, setDeviceBattery] = useState<{ level: number | null; isCharging: boolean }>({
+    level: null,
+    isCharging: false,
+  });
+  const [torchOn, setTorchOn] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const toastTimerRef = useRef<number | null>(null);
   const vfsHydratedRef = useRef(false);
@@ -312,14 +328,45 @@ export function UbuntuProvider({ children }: { children: React.ReactNode }) {
 
   const updateSettings = useCallback((next: Partial<UbuntuSettings>) => {
     setSettings((prev) => ({ ...prev, ...next }));
+    if (typeof next.brightness === 'number') {
+      void setNativeBrightness(next.brightness);
+    }
   }, []);
 
-  const triggerHaptic = useCallback(() => {
-    if (settings.hapticsEnabled === false) return;
-    try {
-      navigator.vibrate?.(12);
-    } catch {}
-  }, [settings.hapticsEnabled]);
+  const triggerHaptic = useCallback(
+    (style: HapticStyle = 'light') => {
+      if (settings.hapticsEnabled === false) return;
+      triggerNativeHaptic(style);
+    },
+    [settings.hapticsEnabled],
+  );
+
+  const toggleTorch = useCallback(async () => {
+    const next = !torchOn;
+    const res = await setNativeTorch(next);
+    if (!res.available) {
+      showToast('Lanterna disponível no dispositivo físico.');
+      return;
+    }
+    setTorchOn(res.enabled);
+    triggerHaptic('medium');
+  }, [torchOn, showToast, triggerHaptic]);
+
+  useEffect(() => {
+    let active = true;
+    const refreshStatus = async () => {
+      const st = await getDeviceStatus();
+      if (!active) return;
+      setDeviceBattery({ level: st.batteryLevel, isCharging: st.isCharging });
+      setTorchOn(st.torchOn);
+    };
+    void refreshStatus();
+    const id = window.setInterval(refreshStatus, 15_000);
+    return () => {
+      active = false;
+      window.clearInterval(id);
+    };
+  }, []);
 
   const setActiveWorkspace = useCallback(
     (ws: WorkspaceId) => {
@@ -475,6 +522,50 @@ export function UbuntuProvider({ children }: { children: React.ReactNode }) {
     [showToast],
   );
 
+  useEffect(() => {
+    const unsubDownload = onNativeBrowserDownload((ev) => {
+      try {
+        const safeName = (ev.name || 'download.bin').replace(/[\\/]/g, '_');
+        const dest = `/home/ubuntu/Downloads/${safeName}`;
+        const isText = /\.(txt|json|md|html?|css|js|ts|py|sh|csv|xml|svg|yml|yaml|ini|conf|log)$/i.test(safeName);
+        let content: string;
+        if (isText) {
+          const bin = atob(ev.base64);
+          const bytes = new Uint8Array(bin.length);
+          for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+          content = new TextDecoder().decode(bytes);
+        } else {
+          const mime = ev.mimeType || 'application/octet-stream';
+          content = `data:${mime};base64,${ev.base64}`;
+        }
+        setVfs((prev) => writeFile(mkdir(prev, '/home/ubuntu/Downloads', true), dest, content, false));
+        showToast(`Baixado em ~/Downloads/${safeName}`);
+      } catch {
+        showToast('Falha ao salvar download no VFS.');
+      }
+    });
+
+    const unsubInstall = onNativeBrowserInstallApp((ev) => {
+      if (!ev.url) return;
+      installCustomApp({
+        name: ev.title || 'Web App',
+        description: ev.url,
+        category: 'tools',
+        kind: 'url',
+        target: ev.url,
+        openMode: 'native',
+        color: '#E95420',
+        emoji: '🌐',
+        pinnedToDock: false,
+      });
+    });
+
+    return () => {
+      unsubDownload();
+      unsubInstall();
+    };
+  }, [installCustomApp, showToast]);
+
   const uninstallCustomApp = useCallback(
     (idOrName: string) => {
       const q = idOrName.trim().toLowerCase();
@@ -561,6 +652,10 @@ export function UbuntuProvider({ children }: { children: React.ReactNode }) {
       clipboardHistory,
       copyToClipboard,
       clearClipboardHistory,
+      deviceBattery,
+      torchOn,
+      toggleTorch,
+      triggerHaptic,
     }),
     [
       stage,
@@ -600,6 +695,10 @@ export function UbuntuProvider({ children }: { children: React.ReactNode }) {
       clipboardHistory,
       copyToClipboard,
       clearClipboardHistory,
+      deviceBattery,
+      torchOn,
+      toggleTorch,
+      triggerHaptic,
     ],
   );
 

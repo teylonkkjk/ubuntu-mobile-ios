@@ -2,6 +2,7 @@ import { Cpu, Download, Info, Lock, Moon, Palette, RotateCcw, Smartphone, Sun, U
 import { useRef, useState } from 'react';
 import { UbuntuEmblem } from '../components/UbuntuEmblem';
 import { exportFullSystemBackup, restoreFullSystemBackup } from '../os/fullBackup';
+import { getPyodideStatus, preloadPyodide } from '../os/pyodideRunner';
 import { useUbuntu, YARU_ACCENTS } from '../os/useUbuntuStore';
 import { ISO_DATA } from '../os/vfs';
 import { exportFileToIphone } from './FilesApp';
@@ -10,6 +11,8 @@ export function SettingsApp() {
   const { settings, updateSettings, vfs, setVfs, resetFileSystem, rebootSystem, openApp, showToast } = useUbuntu();
   const [pinInput, setPinInput] = useState('');
   const [notice, setNotice] = useState('');
+  const [pyStatus, setPyStatus] = useState(() => getPyodideStatus());
+  const [pyMsg, setPyMsg] = useState('');
   const backupFileRef = useRef<HTMLInputElement | null>(null);
 
   return (
@@ -204,6 +207,50 @@ export function SettingsApp() {
           autoCorrect="off"
           style={{ fontSize: 16 }}
         />
+
+        <div
+          style={{
+            padding: 9,
+            borderRadius: 10,
+            background: 'rgba(255,255,255,0.04)',
+            border: '1px solid var(--yaru-border)',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 6,
+          }}
+        >
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 12.5 }}>
+            <strong>Python 3 Real Offline (WebAssembly / Pyodide)</strong>
+            <span
+              className="mono"
+              style={{
+                fontSize: 11,
+                color: pyStatus === 'ready' ? '#4ADE80' : pyStatus === 'loading' ? '#FBBF24' : '#9CA3AF',
+              }}
+            >
+              {pyStatus === 'ready' ? 'Pronto Offline' : pyStatus === 'loading' ? 'Baixando...' : 'Sob demanda'}
+            </span>
+          </div>
+          {pyMsg && <div style={{ fontSize: 11.5, color: '#93C5FD' }}>{pyMsg}</div>}
+          <button
+            type="button"
+            className="yaru-btn"
+            disabled={pyStatus === 'loading' || pyStatus === 'ready'}
+            style={{ fontSize: 12 }}
+            onClick={async () => {
+              setPyStatus('loading');
+              const ok = await preloadPyodide((msg) => setPyMsg(msg));
+              setPyStatus(ok ? 'ready' : 'error');
+              if (ok) showToast('Python 3 WASM pronto offline!');
+            }}
+          >
+            {pyStatus === 'ready'
+              ? 'Python 3 WASM Ativo Offline'
+              : pyStatus === 'loading'
+                ? 'Baixando Pyodide (~10 MB)...'
+                : 'Baixar & Ativar Python 3 WASM Offline'}
+          </button>
+        </div>
 
         <div style={{ display: 'flex', gap: 8, marginTop: 4 }}>
           <button

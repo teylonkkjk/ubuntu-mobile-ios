@@ -1,5 +1,6 @@
 import { AlarmClock, Flag, Globe, Hourglass, Play, Plus, RotateCcw, Square, Timer, Trash2 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
+import { cancelNativeNotification, scheduleNativeNotification } from '../os/nativeSystem';
 import { useUbuntu } from '../os/useUbuntuStore';
 
 type ClockTab = 'world' | 'stopwatch' | 'timer' | 'alarms';
@@ -131,20 +132,56 @@ export function ClockApp() {
     setTimerInputMin(mins);
     setTimerTotalSec(mins * 60);
     setTimerLeftSec(mins * 60);
+    void cancelNativeNotification('ubuntu_timer');
+  };
+
+  const toggleTimer = () => {
+    setTimerRunning((running) => {
+      const next = !running;
+      if (next) {
+        void scheduleNativeNotification({
+          id: 'ubuntu_timer',
+          title: 'Timer Ubuntu Concluído',
+          body: 'Seu temporizador terminou!',
+          delaySeconds: Math.max(1, timerLeftSec),
+        });
+      } else {
+        void cancelNativeNotification('ubuntu_timer');
+      }
+      return next;
+    });
+  };
+
+  const syncAlarmNotification = (alarm: AlarmItem) => {
+    const notifId = `ubuntu_alarm_${alarm.id}`;
+    if (!alarm.enabled) {
+      void cancelNativeNotification(notifId);
+      return;
+    }
+    const [hh, mm] = alarm.time.split(':').map((n) => parseInt(n, 10));
+    if (Number.isFinite(hh) && Number.isFinite(mm)) {
+      void scheduleNativeNotification({
+        id: notifId,
+        title: `Alarme ${alarm.time}`,
+        body: alarm.label,
+        hour: hh,
+        minute: mm,
+        repeats: true,
+      });
+    }
   };
 
   const addAlarm = (e: React.FormEvent) => {
     e.preventDefault();
     if (!newAlarmTime) return;
-    setAlarms((prev) => [
-      ...prev,
-      {
-        id: `al_${Date.now().toString(36)}`,
-        time: newAlarmTime,
-        label: newAlarmLabel.trim() || 'Alarme',
-        enabled: true,
-      },
-    ]);
+    const item: AlarmItem = {
+      id: `al_${Date.now().toString(36)}`,
+      time: newAlarmTime,
+      label: newAlarmLabel.trim() || 'Alarme',
+      enabled: true,
+    };
+    setAlarms((prev) => [...prev, item]);
+    syncAlarmNotification(item);
     showToast(`Alarme configurado para ${newAlarmTime}`);
   };
 
@@ -291,7 +328,7 @@ export function ClockApp() {
               <button
                 type="button"
                 className="yaru-btn primary"
-                onClick={() => setTimerRunning((r) => !r)}
+                onClick={toggleTimer}
               >
                 {timerRunning ? <Square size={14} /> : <Play size={14} />}
                 {timerRunning ? 'Pausar' : 'Iniciar'}
@@ -344,9 +381,11 @@ export function ClockApp() {
                     type="button"
                     className={`yaru-btn ${a.enabled ? 'primary' : ''}`}
                     style={{ padding: '6px 10px', fontSize: 12 }}
-                    onClick={() =>
-                      setAlarms((prev) => prev.map((x) => (x.id === a.id ? { ...x, enabled: !x.enabled } : x)))
-                    }
+                    onClick={() => {
+                      const updated = { ...a, enabled: !a.enabled };
+                      syncAlarmNotification(updated);
+                      setAlarms((prev) => prev.map((x) => (x.id === a.id ? updated : x)));
+                    }}
                   >
                     {a.enabled ? 'Ativo' : 'Off'}
                   </button>
@@ -354,7 +393,10 @@ export function ClockApp() {
                     type="button"
                     className="yaru-btn"
                     style={{ padding: '6px 9px' }}
-                    onClick={() => setAlarms((prev) => prev.filter((x) => x.id !== a.id))}
+                    onClick={() => {
+                      void cancelNativeNotification(`ubuntu_alarm_${a.id}`);
+                      setAlarms((prev) => prev.filter((x) => x.id !== a.id));
+                    }}
                   >
                     <Trash2 size={14} color="#F87171" />
                   </button>
