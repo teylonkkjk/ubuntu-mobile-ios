@@ -1022,6 +1022,6 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     }
 
     func scene(_ scene: UIScene, continue userActivity: NSUserActivity) {
-        SceneDelegateProxy.shared.scene(scene, continue userActivity: userActivity)
+        SceneDelegateProxy.shared.scene(scene, continue: userActivity)
     }
 }
